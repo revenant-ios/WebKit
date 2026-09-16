@@ -96,6 +96,9 @@ public:
         m_button = MouseButton::Left; // This has always been the LeftButton on iOS.
         m_clickCount = 1; // This has always been 1 on iOS.
         m_modifiers = modifiersForEvent(event);
+#if defined(WEBKIT_IOS6)
+        m_syntheticClickType = SyntheticClickType::OneFingerTap;
+#endif
     }
 };
 
@@ -537,24 +540,24 @@ PlatformKeyboardEvent PlatformEventFactory::createPlatformKeyboardEvent(WebEvent
 }
 
 #if ENABLE(TOUCH_EVENTS)
-static PlatformTouchPoint::TouchPhaseType convertTouchPhase(NSNumber *touchPhaseNumber)
+static PlatformTouchPoint::State convertTouchPhase(NSNumber *touchPhaseNumber)
 {
     WebEventTouchPhaseType touchPhase = static_cast<WebEventTouchPhaseType>([touchPhaseNumber unsignedIntValue]);
     switch (touchPhase) {
     case WebEventTouchPhaseBegan:
-        return PlatformTouchPoint::TouchPhaseBegan;
+        return PlatformTouchPoint::TouchPressed;
     case WebEventTouchPhaseMoved:
-        return PlatformTouchPoint::TouchPhaseMoved;
+        return PlatformTouchPoint::TouchMoved;
     case WebEventTouchPhaseStationary:
-        return PlatformTouchPoint::TouchPhaseStationary;
+        return PlatformTouchPoint::TouchStationary;
     case WebEventTouchPhaseEnded:
-        return PlatformTouchPoint::TouchPhaseEnded;
+        return PlatformTouchPoint::TouchReleased;
     case WebEventTouchPhaseCancelled:
-        return PlatformTouchPoint::TouchPhaseCancelled;
+        return PlatformTouchPoint::TouchCancelled;
     default:
         ASSERT_NOT_REACHED();
     }
-    return PlatformTouchPoint::TouchPhaseBegan;
+    return PlatformTouchPoint::TouchPressed;
 }
 
 static PlatformEvent::Type touchEventType(WebEvent *event)
@@ -574,26 +577,29 @@ static PlatformEvent::Type touchEventType(WebEvent *event)
     }
 }
     
-static PlatformTouchPoint::TouchPhaseType touchPhaseFromPlatformEventType(PlatformEvent::Type type)
+static PlatformTouchPoint::State touchPhaseFromPlatformEventType(PlatformEvent::Type type)
 {
     switch (type) {
     case PlatformEvent::Type::TouchStart:
-        return PlatformTouchPoint::TouchPhaseBegan;
+        return PlatformTouchPoint::TouchPressed;
     case PlatformEvent::Type::TouchMove:
-        return PlatformTouchPoint::TouchPhaseMoved;
+        return PlatformTouchPoint::TouchMoved;
     case PlatformEvent::Type::TouchEnd:
-        return PlatformTouchPoint::TouchPhaseEnded;
+        return PlatformTouchPoint::TouchReleased;
     default:
         ASSERT_NOT_REACHED();
-        return PlatformTouchPoint::TouchPhaseCancelled;
+        return PlatformTouchPoint::TouchCancelled;
     }
 }
 
 class PlatformTouchPointBuilder : public PlatformTouchPoint {
 public:
-    PlatformTouchPointBuilder(unsigned identifier, const IntPoint& locationInRootView, std::optional<IntPoint>&& locationInViewport, TouchPhaseType phase)
-        : PlatformTouchPoint(identifier, locationInRootView, WTF::move(locationInViewport), phase)
+    PlatformTouchPointBuilder(unsigned identifier, const IntPoint& location, State state)
     {
+        m_id = identifier;
+        m_state = state;
+        m_pos = location;
+        m_screenPos = location;
     }
 };
 
@@ -605,34 +611,22 @@ public:
         m_modifiers = modifiersForEvent(event);
         m_timestamp = MonotonicTime::fromRawSeconds(event.timestamp);
 
-        m_gestureScale = event.gestureScale;
-        m_gestureRotation = event.gestureRotation;
-        m_isGesture = event.isGesture;
-        m_position = pointForEvent(event);
-        m_globalPosition = globalPointForEvent(event);
-
         unsigned touchCount = event.touchCount;
-        m_touchPoints = Vector<PlatformTouchPoint>(touchCount, [&](size_t i) -> PlatformTouchPoint {
+        m_touchPoints.reserveInitialCapacity(touchCount);
+        for (unsigned i = 0; i < touchCount; ++i) {
             unsigned identifier = [(NSNumber *)[event.touchIdentifiers objectAtIndex:i] unsignedIntValue];
             IntPoint location = IntPoint([(NSValue *)[event.touchLocations objectAtIndex:i] pointValue]);
-            PlatformTouchPoint::TouchPhaseType touchPhase = convertTouchPhase([event.touchPhases objectAtIndex:i]);
-            return PlatformTouchPointBuilder(identifier, location, std::nullopt, touchPhase);
-        });
+            PlatformTouchPoint::State state = convertTouchPhase([event.touchPhases objectAtIndex:i]);
+            m_touchPoints.append(PlatformTouchPointBuilder(identifier, location, state));
+        }
     }
     
     PlatformTouchEventBuilder(PlatformEvent::Type type, IntPoint location)
     {
         m_type = type;
         m_timestamp = MonotonicTime::now();
-        
-        m_gestureScale = 1;
-        m_gestureRotation = 0;
-        m_isGesture = 0;
-        m_position = location;
-        m_globalPosition = location;
-        m_isPotentialTap = true;
-        
-        m_touchPoints = Vector<PlatformTouchPoint>({ PlatformTouchPointBuilder(1, location, std::nullopt, touchPhaseFromPlatformEventType(type)) });
+
+        m_touchPoints.append(PlatformTouchPointBuilder(1, location, touchPhaseFromPlatformEventType(type)));
     }
 };
 

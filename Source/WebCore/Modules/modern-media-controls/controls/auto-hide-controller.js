@@ -110,7 +110,7 @@ class AutoHideController
 
             // If the pointer is a mouse (supports hover), see if we can
             // immediately hide without waiting for the auto-hide timer.
-            if (event.pointerType == "mouse")
+            if (event.pointerType == "mouse" && window.matchMedia && window.matchMedia("(hover: hover)").matches)
                 this._autoHideTimerFired();
 
             this._resetAutoHideTimer();

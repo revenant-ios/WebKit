@@ -1336,9 +1336,11 @@ void Document::invalidateQuerySelectorAllResults(Node& startingNode)
 {
     if (m_querySelectorAllResults.isEmptyIgnoringNullReferences())
         return;
-    for (RefPtr currentNode = startingNode; currentNode; currentNode = currentNode->parentNode()) {
-        if (!currentNode->hasValidQuerySelectorAllResults())
+    RefPtr<Node> protectedNode;
+    for (SUPPRESS_UNCOUNTED_LOCAL Node* currentNode = &startingNode; currentNode; currentNode = currentNode->parentNode()) {
+        if (!currentNode->hasValidQuerySelectorAllResults()) [[likely]]
             continue;
+        protectedNode = currentNode;
         m_querySelectorAllResults.remove(*currentNode);
         currentNode->setHasValidQuerySelectorAllResults(false);
     }
@@ -1348,9 +1350,11 @@ void Document::invalidateQuerySelectorAllResultsForClassAttributeChange(Node& st
 {
     if (m_querySelectorAllResults.isEmptyIgnoringNullReferences())
         return;
-    for (RefPtr currentNode = startingNode; currentNode; currentNode = currentNode->parentNode()) {
-        if (!currentNode->hasValidQuerySelectorAllResults())
+    RefPtr<Node> protectedNode;
+    for (SUPPRESS_UNCOUNTED_LOCAL Node* currentNode = &startingNode; currentNode; currentNode = currentNode->parentNode()) {
+        if (!currentNode->hasValidQuerySelectorAllResults()) [[likely]]
             continue;
+        protectedNode = currentNode;
         auto it = m_querySelectorAllResults.find(*currentNode);
         ASSERT(it != m_querySelectorAllResults.end());
         if (it == m_querySelectorAllResults.end())
@@ -2811,6 +2815,12 @@ void Document::updateRenderTree(std::unique_ptr<Style::Update> styleUpdate)
 
 void Document::resolveStyle(ResolveStyleType type)
 {
+#if defined(WEBKIT_IOS6)
+    if (g_webkitIOS6LayoutCounters) [[unlikely]] {
+        extern unsigned g_webkitIOS6StyleResolves;
+        ++g_webkitIOS6StyleResolves;
+    }
+#endif
     ScriptDisallowedScope::InMainThread scriptDisallowedScope;
 
     ASSERT(!view() || !view()->isPainting());
@@ -4474,7 +4484,7 @@ bool Document::shouldScheduleLayout() const
         return true;
     if (!bodyOrFrameset())
         return false;
-    if (styleScope().hasPendingSheetsBeforeBody())
+    if (styleScope().blocksRenderingBeforeBody())
         return false;
     if (view() && !view()->isVisuallyNonEmpty())
         return false;
@@ -6933,7 +6943,7 @@ void Document::moveNodeIteratorsToNewDocument(Node& node, Document& newDocument)
 void Document::updateRangesAfterChildrenChanged(ContainerNode& container)
 {
     for (auto& range : m_ranges)
-        Ref { range.get() }->nodeChildrenChanged(container);
+        range.get().nodeChildrenChanged(container);
 }
 
 void Document::nodeChildrenWillBeRemoved(ContainerNode& container)
@@ -6976,7 +6986,7 @@ void Document::nodeWillBeRemoved(Node& node)
         nodeIterator->nodeWillBeRemoved(node);
 
     for (auto& range : m_ranges)
-        Ref { range.get() }->nodeWillBeRemoved(node);
+        range.get().nodeWillBeRemoved(node);
 
     if (RefPtr frame = this->frame()) {
         frame->eventHandler().nodeWillBeRemoved(node);
@@ -9550,6 +9560,23 @@ void Document::didRemoveEventTargetNode(Node& handler)
             protect(parentDocument())->didRemoveEventTargetNode(*this);
     }
 }
+
+#if ENABLE(TOUCH_EVENTS) && PLATFORM(IOS_FAMILY)
+void Document::addTouchEventListener(Node& node)
+{
+    m_touchEventHandlerCounts.add(node);
+}
+
+void Document::removeTouchEventListener(Node& node, EventHandlerRemoval removalMode)
+{
+    removeHandlerFromSet(m_touchEventHandlerCounts, node, removalMode);
+}
+
+void Document::removeTouchEventHandler(Node& node, EventHandlerRemoval removalMode)
+{
+    removeHandlerFromSet(m_touchEventHandlerCounts, node, removalMode);
+}
+#endif
 
 unsigned Document::touchEventHandlerCount() const
 {
