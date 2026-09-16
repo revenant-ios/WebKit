@@ -27,6 +27,7 @@
 #include <wtf/BitSet.h>
 #include <wtf/SIMDHelpers.h>
 #include <wtf/StdLibExtras.h>
+#include <wtf/UnalignedAccess.h>
 #include <wtf/text/ASCIILiteral.h>
 #include <wtf/text/Latin1Character.h>
 
@@ -123,6 +124,37 @@ template<typename CharacterType>
 SUPPRESS_NODELETE inline bool NODELETE charactersAreAllASCII(std::span<const CharacterType> span)
 {
 WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
+#if defined(WEBKIT_IOS6)
+    constexpr size_t stride = sizeof(uint32_t) / sizeof(CharacterType);
+    static_assert(sizeof(CharacterType) == 1 || sizeof(CharacterType) == 2);
+    constexpr uint32_t nonASCIIMask = sizeof(CharacterType) == 1 ? 0x80808080U : 0xFF80FF80U;
+
+    const auto* characters = span.data();
+    size_t length = span.size();
+    const auto* end = characters + length;
+    const auto* wordEnd = characters + (length & ~(stride - 1));
+
+    while (static_cast<size_t>(wordEnd - characters) >= 4 * stride) {
+        uint32_t accumulated = unalignedLoad<uint32_t>(characters);
+        accumulated |= unalignedLoad<uint32_t>(characters + stride);
+        accumulated |= unalignedLoad<uint32_t>(characters + 2 * stride);
+        accumulated |= unalignedLoad<uint32_t>(characters + 3 * stride);
+        if (accumulated & nonASCIIMask)
+            return false;
+        characters += 4 * stride;
+    }
+    while (characters < wordEnd) {
+        if (unalignedLoad<uint32_t>(characters) & nonASCIIMask)
+            return false;
+        characters += stride;
+    }
+    while (characters < end) {
+        if (!isASCII(*characters++))
+            return false;
+    }
+WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
+    return true;
+#else
     using UnsignedType = SameSizeUnsignedInteger<CharacterType>;
     constexpr size_t simdStride = SIMD::stride<UnsignedType>;
     constexpr size_t chunkSize = 8 * simdStride;
@@ -135,7 +167,6 @@ WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
         constexpr auto nonASCIIMask = static_cast<UnsignedType>(~UnsignedType { 0x7F });
         auto mask = SIMD::splat<UnsignedType>(nonASCIIMask);
 
-        // Process chunkSize elements per chunk (8 x SIMD vectors), check once per chunk.
         const auto* chunkEnd = characters + (length & ~(chunkSize - 1));
         while (characters < chunkEnd) {
             auto acc = SIMD::load(std::bit_cast<const UnsignedType*>(characters));
@@ -150,7 +181,6 @@ WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
                 return false;
             characters += chunkSize;
         }
-        // Handle remaining SIMD vectors.
         const auto* simdEnd = characters + (static_cast<size_t>(end - characters) & ~(simdStride - 1));
         auto acc = SIMD::splat<UnsignedType>(0);
         while (characters < simdEnd) {
@@ -161,13 +191,13 @@ WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
             return false;
     }
 
-    // Scalar tail with early exit.
     while (characters < end) {
         if (!isASCII(*characters++))
             return false;
     }
 WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
     return true;
+#endif
 }
 
 ALWAYS_INLINE constexpr bool charactersAreAllLatin1(std::span<const Latin1Character>)
@@ -184,6 +214,28 @@ inline constexpr bool charactersAreAllLatin1(std::span<const char16_t> span)
         }
     } else {
         WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
+#if defined(WEBKIT_IOS6)
+        const auto* characters = span.data();
+        const auto* end = characters + span.size();
+        const auto* wordEnd = characters + (span.size() & ~static_cast<size_t>(1));
+
+        while (static_cast<size_t>(wordEnd - characters) >= 8) {
+            uint32_t accumulated = unalignedLoad<uint32_t>(characters);
+            accumulated |= unalignedLoad<uint32_t>(characters + 2);
+            accumulated |= unalignedLoad<uint32_t>(characters + 4);
+            accumulated |= unalignedLoad<uint32_t>(characters + 6);
+            if (accumulated & 0xFF00FF00U)
+                return false;
+            characters += 8;
+        }
+        while (characters < wordEnd) {
+            if (unalignedLoad<uint32_t>(characters) & 0xFF00FF00U)
+                return false;
+            characters += 2;
+        }
+        if (characters < end && !isLatin1(*characters))
+            return false;
+#else
         constexpr size_t simdStride = SIMD::stride<uint16_t>;
 
         const auto* characters = span.data();
@@ -202,6 +254,7 @@ inline constexpr bool charactersAreAllLatin1(std::span<const char16_t> span)
             if (!isLatin1(*characters++))
                 return false;
         }
+#endif
         WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
     }
     return true;

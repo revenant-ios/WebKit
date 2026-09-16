@@ -109,7 +109,7 @@ public:
     bool isUnderMemoryWarning() const
     {
         return m_memoryPressureStatus == SystemMemoryPressureStatus::Warning
-#if PLATFORM(MAC)
+#if PLATFORM(MAC) || defined(WEBKIT_IOS6)
             || m_memoryUsagePolicy == MemoryUsagePolicy::Conservative
 #endif
             || m_isSimulatingMemoryWarning;
@@ -118,7 +118,7 @@ public:
     bool isUnderMemoryPressure() const
     {
         return m_memoryPressureStatus == SystemMemoryPressureStatus::Critical
-#if PLATFORM(MAC)
+#if PLATFORM(MAC) || defined(WEBKIT_IOS6)
             || m_memoryUsagePolicy >= MemoryUsagePolicy::Strict
 #endif
             || m_isSimulatingMemoryPressure;

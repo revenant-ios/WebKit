@@ -42,21 +42,48 @@ namespace WTF {
 template<typename LockType, LockType isHeldBit, LockType hasParkedBit, typename Hooks>
 void LockAlgorithm<LockType, isHeldBit, hasParkedBit, Hooks>::lockSlow(Atomic<LockType>& lock)
 {
+#if defined(WEBKIT_IOS6)
+    static constexpr unsigned spinLimit = 16;
+    static constexpr unsigned nopCount = 8;
+    static constexpr unsigned yieldInterval = 8;
+    unsigned spinCount = 0;
+#else
     SpinBackoff backoff;
+#endif
     
     for (;;) {
+#if defined(WEBKIT_IOS6)
+        LockType currentValue = lock.load(std::memory_order_relaxed);
+#else
         LockType currentValue = lock.load();
-        
+#endif
+
         // We allow ourselves to barge in.
         if (!(currentValue & isHeldBit)) {
+#if defined(WEBKIT_IOS6)
+            if (lock.compareExchangeWeak(currentValue, Hooks::lockHook(currentValue | isHeldBit), std::memory_order_acquire))
+                return;
+#else
             if (lock.compareExchangeWeak(currentValue, Hooks::lockHook(currentValue | isHeldBit)))
                 return;
+#endif
             continue;
         }
 
         // If there is nobody parked and we haven't spun too much, we can just try to spin around.
+#if defined(WEBKIT_IOS6)
+        if (!(currentValue & hasParkedBit) && spinCount < spinLimit) {
+            spinCount++;
+            if (!(spinCount % yieldInterval))
+                Thread::yield();
+            for (unsigned i = 0; i < nopCount; i++)
+                __asm__ volatile("yield");
+            continue;
+        }
+#else
         if (!(currentValue & hasParkedBit) && !backoff.shouldParkAfterSpinOnce())
             continue;
+#endif
 
         // Need to park. We do this by setting the parked bit first, and then parking. We spin around
         // if the parked bit wasn't set and we failed at setting it.
@@ -114,8 +141,13 @@ void LockAlgorithm<LockType, isHeldBit, hasParkedBit, Hooks>::unlockSlow(Atomic<
         }
         
         if ((oldByteValue & mask) == isHeldBit) {
+#if defined(WEBKIT_IOS6)
+            if (lock.compareExchangeWeak(oldByteValue, Hooks::unlockHook(oldByteValue & ~isHeldBit), std::memory_order_release))
+                return;
+#else
             if (lock.compareExchangeWeak(oldByteValue, Hooks::unlockHook(oldByteValue & ~isHeldBit)))
                 return;
+#endif
             continue;
         }
 
@@ -160,4 +192,3 @@ void LockAlgorithm<LockType, isHeldBit, hasParkedBit, Hooks>::unlockSlow(Atomic<
 }
 
 } // namespace WTF
-
