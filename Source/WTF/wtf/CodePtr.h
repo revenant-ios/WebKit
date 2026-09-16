@@ -37,8 +37,13 @@ template<PtrTag tag, typename, FunctionAttributes> class FunctionPtr;
 
 // ASSERT_VALID_CODE_POINTER checks that ptr is a non-null pointer, and that it is a valid
 // instruction address on the platform (for example, check any alignment requirements).
+#if CPU(ARM_THUMB2) && ENABLE(JIT)
+#define ASSERT_VALID_CODE_POINTER(ptr) \
+    ASSERT(reinterpret_cast<intptr_t>(ptr) & ~1)
+#else
 #define ASSERT_VALID_CODE_POINTER(ptr) \
     ASSERT(ptr)
+#endif
 
 struct CodePtrBase {
 public:

@@ -34,7 +34,10 @@
 #include <WebKitAdditions/JITCageAdditions.h>
 #pragma clang diagnostic pop
 #else // ENABLE(JIT_CAGE)
-#if OS(DARWIN)
+#if defined(WEBKIT_IOS6)
+#define MAP_EXECUTABLE_FOR_JIT 0
+#define MAP_EXECUTABLE_FOR_JIT_WITH_JIT_CAGE 0
+#elif OS(DARWIN)
 #define MAP_EXECUTABLE_FOR_JIT MAP_JIT
 #define MAP_EXECUTABLE_FOR_JIT_WITH_JIT_CAGE MAP_JIT
 #else // OS(DARWIN)
@@ -55,14 +58,6 @@ namespace JSC {
 
 #ifndef JIT_OPERATION_VALIDATION_FUNCTOR
 #define JIT_OPERATION_VALIDATION_FUNCTOR Functor
-#endif
-
-#ifndef JSC_JIT_CAGE_PROBE
-#define JSC_JIT_CAGE_PROBE(v) do { (void)(v); } while (0)
-#endif
-
-#ifndef JSC_JIT_CAGE_PROBE_IMPL
-#define JSC_JIT_CAGE_PROBE_IMPL(v) do { (void)(v); } while (0)
 #endif
 
 template<typename Functor>

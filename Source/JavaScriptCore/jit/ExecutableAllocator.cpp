@@ -97,6 +97,12 @@ static constexpr size_t fixedExecutableMemoryPoolSize = 512 * MB;
 #else
 static constexpr size_t fixedExecutableMemoryPoolSize = 128 * MB;
 #endif
+#elif CPU(ARM_THUMB2)
+#if ENABLE(JUMP_ISLANDS)
+static constexpr size_t fixedExecutableMemoryPoolSize = 32 * MB;
+#else
+static constexpr size_t fixedExecutableMemoryPoolSize = 16 * MB;
+#endif
 #elif CPU(X86_64)
 static constexpr size_t fixedExecutableMemoryPoolSize = 1 * GB;
 #else
@@ -107,6 +113,9 @@ static constexpr size_t fixedExecutableMemoryPoolSize = 32 * MB;
 #if CPU(ARM64)
 static constexpr double islandRegionSizeFraction = 0.125;
 static constexpr size_t islandSizeInBytes = 4;
+#elif CPU(ARM_THUMB2)
+static constexpr double islandRegionSizeFraction = 0.05;
+static constexpr size_t islandSizeInBytes = 4;
 #endif
 #endif
 
@@ -115,7 +124,11 @@ static constexpr size_t islandSizeInBytes = 4;
 static_assert(fixedExecutableMemoryPoolSize <= MacroAssembler::nearJumpRange, "Executable pool size is too large for near jump/call without JUMP_ISLANDS");
 #endif
 
+#if CPU(ARM)
+static constexpr double executablePoolReservationFraction = 0.15;
+#else
 static constexpr double executablePoolReservationFraction = 0.25;
+#endif
 
 #if ENABLE(LIBPAS_JIT_HEAP)
 // This size is derived from jit_config's medium table size.
@@ -132,7 +145,9 @@ static constexpr WTF::UUID jscJITNamespace = WTF::UUID::createConstant(0x325696c
 static bool NODELETE isJITEnabled()
 {
     bool jitEnabled = !g_jscConfig.jitDisabled;
-#if HAVE(IOS_JIT_RESTRICTIONS)
+#if defined(WEBKIT_IOS6)
+    return jitEnabled;
+#elif HAVE(IOS_JIT_RESTRICTIONS)
     jitEnabled = jitEnabled && (processHasEntitlement("dynamic-codesigning"_s) || processHasEntitlement("com.apple.developer.cs.allow-jit"_s));
 #elif HAVE(MAC_JIT_RESTRICTIONS) && USE(APPLE_INTERNAL_SDK)
     jitEnabled = jitEnabled && processHasEntitlement("com.apple.security.cs.allow-jit"_s);
@@ -274,6 +289,11 @@ static MacroAssemblerCodeRef<JITThunkPtrTag> ALWAYS_INLINE jitWriteThunkGenerato
 {
     g_jscConfig.startOfFixedWritableMemoryPool = reinterpret_cast<uintptr_t>(address);
     void* function = reinterpret_cast<void*>(&genericWriteToJITRegion);
+#if CPU(ARM_THUMB2)
+    uintptr_t functionAsInt = reinterpret_cast<uintptr_t>(function);
+    functionAsInt -= 1;
+    function = reinterpret_cast<void*>(functionAsInt);
+#endif
     auto codePtr = CodePtr<JITThunkPtrTag>(tagCFunctionPtr<JITThunkPtrTag>(function));
     return MacroAssemblerCodeRef<JITThunkPtrTag>::createSelfManagedCodeRef(codePtr);
 }
@@ -386,6 +406,10 @@ static ALWAYS_INLINE JITReservation initializeJITPageReservation()
 
     void* addressHint = reinterpret_cast<void*>(Options::jitMemoryReservationAddress());
     reservation.pageReservation = tryCreatePageReservation(reservation.size, addressHint);
+#if defined(WEBKIT_IOS6)
+    WTFLogAlways("[jit] reservation of %lu bytes %s (useJIT %d)", (unsigned long)reservation.size,
+        reservation.pageReservation ? "succeeded" : "FAILED", (int)Options::useJIT());
+#endif
     if (addressHint)
         RELEASE_ASSERT(reservation.pageReservation.base() == addressHint && "Failed to accomodate JSC_jitMemoryReservationAddress");
 
@@ -1103,7 +1127,7 @@ private:
 
 #if ENABLE(MPROTECT_RX_TO_RWX)
     Lock m_pageLock;
-    uint8_t* m_pageWriterCounts WTF_GUARDED_BY_LOCK(m_pageLock);
+    uint8_t* m_pageWriterCounts;
 #endif
 
     size_t m_bytesReserved { 0 };

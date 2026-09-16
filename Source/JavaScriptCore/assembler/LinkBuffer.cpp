@@ -275,11 +275,16 @@ private:
 
 static ALWAYS_INLINE void recordLinkOffsets(AssemblerData& assemblerData, int32_t regionStart, int32_t regionEnd, int32_t offset)
 {
+    const int32_t slotMask = ~static_cast<int32_t>(sizeof(int32_t) - 1);
+    const int32_t slotStart = regionStart & slotMask;
+    const int32_t slotEnd = regionEnd & slotMask;
+    if (slotEnd <= slotStart)
+        return;
 #if OS(DARWIN)
-    memset_pattern4(std::bit_cast<uint8_t*>(assemblerData.buffer()) + regionStart, &offset, regionEnd - regionStart);
+    memset_pattern4(std::bit_cast<uint8_t*>(assemblerData.buffer()) + slotStart, &offset, slotEnd - slotStart);
 #else
-    int32_t ptr = regionStart / sizeof(int32_t);
-    const int32_t end = regionEnd / sizeof(int32_t);
+    int32_t ptr = slotStart / sizeof(int32_t);
+    const int32_t end = slotEnd / sizeof(int32_t);
     int32_t* offsets = reinterpret_cast_ptr<int32_t*>(assemblerData.buffer());
     while (ptr < end)
         offsets[ptr++] = offset;
@@ -405,7 +410,7 @@ void LinkBuffer::copyCompactAndLinkCode(MacroAssembler& macroAssembler, JITCompi
 
 
     recordLinkOffsets(m_assemblerStorage, readPtr, initialSize, readPtr - writePtr);
-        
+
     for (unsigned i = 0; i < jumpCount; ++i) {
         auto& linkRecord = jumpsToLink[i];
         uint8_t* location = codeOutData + linkRecord.from();
@@ -490,6 +495,8 @@ void LinkBuffer::linkCode(MacroAssembler& macroAssembler, JITCompilationEffort e
     RELEASE_ASSERT(roundUpToMultipleOf<Assembler::instructionSize>(code) == code);
 #endif
     performJITMemcpy<jitMemcpyRepatch>(code, buffer.data(), buffer.codeSize());
+#elif CPU(ARM_THUMB2)
+    copyCompactAndLinkCode<uint16_t>(macroAssembler, effort);
 #elif CPU(ARM64)
     copyCompactAndLinkCode<uint32_t>(macroAssembler, effort);
 #endif // !ENABLE(BRANCH_COMPACTION)
@@ -576,8 +583,7 @@ void LinkBuffer::performFinalization()
     
     s_profileCummulativeLinkedSizes[static_cast<unsigned>(m_profile)] += m_size;
     s_profileCummulativeLinkedCounts[static_cast<unsigned>(m_profile)]++;
-    if (m_cacheFlushOnFinalize == CacheFlushOnFinalize::Yes)
-        MacroAssembler::cacheFlush(code(), m_size);
+    MacroAssembler::cacheFlush(code(), m_size);
 }
 
 #if DUMP_LINK_STATISTICS
@@ -602,6 +608,24 @@ void LinkBuffer::dumpLinkStatistics(void* code, size_t initializeSize, size_t fi
 #if DUMP_CODE
 void LinkBuffer::dumpCode(void* code, size_t size)
 {
+#if CPU(ARM_THUMB2)
+    static unsigned codeCount = 0;
+    unsigned short* tcode = static_cast<unsigned short*>(code);
+    size_t tsize = size / sizeof(short);
+    char nameBuf[128];
+    snprintf(nameBuf, sizeof(nameBuf), "_jsc_jit%u", codeCount++);
+    dataLogF("\t.syntax unified\n"
+            "\t.section\t__TEXT,__text,regular,pure_instructions\n"
+            "\t.globl\t%s\n"
+            "\t.align 2\n"
+            "\t.code 16\n"
+            "\t.thumb_func\t%s\n"
+            "# %p\n"
+            "%s:\n", nameBuf, nameBuf, code, nameBuf);
+        
+    for (unsigned i = 0; i < tsize; i++)
+        dataLogF("\t.short\t0x%x\n", tcode[i]);
+#endif
 }
 #endif
 

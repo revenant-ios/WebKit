@@ -47,16 +47,16 @@ JITMathICInlineResult JITMulGenerator::generateInline(CCallHelpers& jit, MathICG
         return JITMathICInlineResult::DontGenerate;
 
     if (lhs.isOnlyNumber() && rhs.isOnlyNumber() && !m_leftOperand.isConst() && !m_rightOperand.isConst()) {
-        ASSERT(m_left != InvalidGPRReg);
-        ASSERT(m_right != InvalidGPRReg);
+        ASSERT(m_left);
+        ASSERT(m_right);
         if (!m_leftOperand.definitelyIsNumber())
-            state.slowPathJumps.append(jit.branchIfNotNumber(m_left));
+            state.slowPathJumps.append(jit.branchIfNotNumber(m_left, m_scratchGPR));
         if (!m_rightOperand.definitelyIsNumber())
-            state.slowPathJumps.append(jit.branchIfNotNumber(m_right));
+            state.slowPathJumps.append(jit.branchIfNotNumber(m_right, m_scratchGPR));
         state.slowPathJumps.append(jit.branchIfInt32(m_left));
         state.slowPathJumps.append(jit.branchIfInt32(m_right));
-        jit.unboxDouble(m_left, m_scratchGPR, m_leftFPR);
-        jit.unboxDouble(m_right, m_scratchGPR, m_rightFPR);
+        jit.unboxDoubleNonDestructive(m_left, m_leftFPR, m_scratchGPR);
+        jit.unboxDoubleNonDestructive(m_right, m_rightFPR, m_scratchGPR);
         jit.mulDouble(m_rightFPR, m_leftFPR);
         jit.boxDouble(m_leftFPR, m_result);
 
@@ -71,11 +71,11 @@ JITMathICInlineResult JITMulGenerator::generateInline(CCallHelpers& jit, MathICG
             state.slowPathJumps.append(jit.branchIfNotInt32(m_right));
 
         if (m_leftOperand.isPositiveConstInt32() || m_rightOperand.isPositiveConstInt32()) {
-            GPRReg var = m_leftOperand.isPositiveConstInt32() ? m_right : m_left;
+            JSValueRegs var = m_leftOperand.isPositiveConstInt32() ? m_right : m_left;
             int32_t constValue = m_leftOperand.isPositiveConstInt32() ? m_leftOperand.asConstInt32() : m_rightOperand.asConstInt32();
-            state.slowPathJumps.append(jit.branchMul32(CCallHelpers::Overflow, var, CCallHelpers::Imm32(constValue), m_scratchGPR));
+            state.slowPathJumps.append(jit.branchMul32(CCallHelpers::Overflow, var.payloadGPR(), CCallHelpers::Imm32(constValue), m_scratchGPR));
         } else {
-            state.slowPathJumps.append(jit.branchMul32(CCallHelpers::Overflow, m_right, m_left, m_scratchGPR));
+            state.slowPathJumps.append(jit.branchMul32(CCallHelpers::Overflow, m_right.payloadGPR(), m_left.payloadGPR(), m_scratchGPR));
             state.slowPathJumps.append(jit.branchTest32(CCallHelpers::Zero, m_scratchGPR)); // Go slow if potential negative zero.
         }
         jit.boxInt32(m_scratchGPR, m_result);
@@ -89,9 +89,14 @@ JITMathICInlineResult JITMulGenerator::generateInline(CCallHelpers& jit, MathICG
 bool JITMulGenerator::generateFastPath(CCallHelpers& jit, CCallHelpers::JumpList& endJumpList, CCallHelpers::JumpList& slowPathJumpList, const BinaryArithProfile* arithProfile, bool shouldEmitProfiling)
 {
     ASSERT(m_scratchGPR != InvalidGPRReg);
-    ASSERT(m_scratchGPR != m_left);
-    ASSERT(m_scratchGPR != m_right);
-    ASSERT(m_scratchGPR != m_result);
+    ASSERT(m_scratchGPR != m_left.payloadGPR());
+    ASSERT(m_scratchGPR != m_right.payloadGPR());
+#if USE(JSVALUE64)
+    ASSERT(m_scratchGPR != m_result.payloadGPR());
+#else
+    ASSERT(m_scratchGPR != m_left.tagGPR());
+    ASSERT(m_scratchGPR != m_right.tagGPR());
+#endif
 
     ASSERT(!m_leftOperand.isPositiveConstInt32() || !m_rightOperand.isPositiveConstInt32());
 
@@ -99,18 +104,18 @@ bool JITMulGenerator::generateFastPath(CCallHelpers& jit, CCallHelpers::JumpList
         return false;
 
     if (m_leftOperand.isPositiveConstInt32() || m_rightOperand.isPositiveConstInt32()) {
-        GPRReg var = m_leftOperand.isPositiveConstInt32() ? m_right : m_left;
+        JSValueRegs var = m_leftOperand.isPositiveConstInt32() ? m_right : m_left;
         SnippetOperand& varOpr = m_leftOperand.isPositiveConstInt32() ? m_rightOperand : m_leftOperand;
         SnippetOperand& constOpr = m_leftOperand.isPositiveConstInt32() ? m_leftOperand : m_rightOperand;
 
         // Try to do intVar * intConstant.
         CCallHelpers::Jump notInt32 = jit.branchIfNotInt32(var);
 
-        GPRReg multiplyResultGPR = m_result;
-        if (multiplyResultGPR == var)
+        GPRReg multiplyResultGPR = m_result.payloadGPR();
+        if (multiplyResultGPR == var.payloadGPR())
             multiplyResultGPR = m_scratchGPR;
 
-        slowPathJumpList.append(jit.branchMul32(CCallHelpers::Overflow, var, CCallHelpers::Imm32(constOpr.asConstInt32()), multiplyResultGPR));
+        slowPathJumpList.append(jit.branchMul32(CCallHelpers::Overflow, var.payloadGPR(), CCallHelpers::Imm32(constOpr.asConstInt32()), multiplyResultGPR));
 
         jit.boxInt32(multiplyResultGPR, m_result);
         endJumpList.append(jit.jump());
@@ -118,9 +123,9 @@ bool JITMulGenerator::generateFastPath(CCallHelpers& jit, CCallHelpers::JumpList
         // Try to do doubleVar * double(intConstant).
         notInt32.link(&jit);
         if (!varOpr.definitelyIsNumber())
-            slowPathJumpList.append(jit.branchIfNotNumber(var));
+            slowPathJumpList.append(jit.branchIfNotNumber(var, m_scratchGPR));
 
-        jit.unboxDouble(var, m_scratchGPR, m_leftFPR);
+        jit.unboxDoubleNonDestructive(var, m_leftFPR, m_scratchGPR);
 
         jit.move(CCallHelpers::Imm32(constOpr.asConstInt32()), m_scratchGPR);
         jit.convertInt32ToDouble(m_scratchGPR, m_rightFPR);
@@ -137,7 +142,7 @@ bool JITMulGenerator::generateFastPath(CCallHelpers& jit, CCallHelpers::JumpList
         leftNotInt = jit.branchIfNotInt32(m_left);
         rightNotInt = jit.branchIfNotInt32(m_right);
 
-        slowPathJumpList.append(jit.branchMul32(CCallHelpers::Overflow, m_right, m_left, m_scratchGPR));
+        slowPathJumpList.append(jit.branchMul32(CCallHelpers::Overflow, m_right.payloadGPR(), m_left.payloadGPR(), m_scratchGPR));
         slowPathJumpList.append(jit.branchTest32(CCallHelpers::Zero, m_scratchGPR)); // Go slow if potential negative zero.
 
         jit.boxInt32(m_scratchGPR, m_result);
@@ -145,24 +150,24 @@ bool JITMulGenerator::generateFastPath(CCallHelpers& jit, CCallHelpers::JumpList
 
         leftNotInt.link(&jit);
         if (!m_leftOperand.definitelyIsNumber())
-            slowPathJumpList.append(jit.branchIfNotNumber(m_left));
+            slowPathJumpList.append(jit.branchIfNotNumber(m_left, m_scratchGPR));
         if (!m_rightOperand.definitelyIsNumber())
-            slowPathJumpList.append(jit.branchIfNotNumber(m_right));
+            slowPathJumpList.append(jit.branchIfNotNumber(m_right, m_scratchGPR));
 
-        jit.unboxDouble(m_left, m_scratchGPR, m_leftFPR);
+        jit.unboxDoubleNonDestructive(m_left, m_leftFPR, m_scratchGPR);
         CCallHelpers::Jump rightIsDouble = jit.branchIfNotInt32(m_right);
 
-        jit.convertInt32ToDouble(m_right, m_rightFPR);
+        jit.convertInt32ToDouble(m_right.payloadGPR(), m_rightFPR);
         CCallHelpers::Jump rightWasInteger = jit.jump();
 
         rightNotInt.link(&jit);
         if (!m_rightOperand.definitelyIsNumber())
-            slowPathJumpList.append(jit.branchIfNotNumber(m_right));
+            slowPathJumpList.append(jit.branchIfNotNumber(m_right, m_scratchGPR));
 
-        jit.convertInt32ToDouble(m_left, m_leftFPR);
+        jit.convertInt32ToDouble(m_left.payloadGPR(), m_leftFPR);
 
         rightIsDouble.link(&jit);
-        jit.unboxDouble(m_right, m_scratchGPR, m_rightFPR);
+        jit.unboxDoubleNonDestructive(m_right, m_rightFPR, m_scratchGPR);
 
         rightWasInteger.link(&jit);
 
@@ -180,9 +185,10 @@ bool JITMulGenerator::generateFastPath(CCallHelpers& jit, CCallHelpers::JumpList
         // done to simplify the checking algorithm.
 
         const int64_t negativeZeroBits = 1ll << 63;
-        jit.moveDoubleTo64(m_leftFPR, m_result);
+#if USE(JSVALUE64)
+        jit.moveDoubleTo64(m_leftFPR, m_result.payloadGPR());
 
-        CCallHelpers::Jump notNegativeZero = jit.branch64(CCallHelpers::NotEqual, m_result, CCallHelpers::TrustedImm64(negativeZeroBits));
+        CCallHelpers::Jump notNegativeZero = jit.branch64(CCallHelpers::NotEqual, m_result.payloadGPR(), CCallHelpers::TrustedImm64(negativeZeroBits));
 
         arithProfile->emitUnconditionalSet(jit, ObservedResults::NegZeroDouble);
         CCallHelpers::Jump done = jit.jump();
@@ -190,7 +196,7 @@ bool JITMulGenerator::generateFastPath(CCallHelpers& jit, CCallHelpers::JumpList
         notNegativeZero.link(&jit);
         arithProfile->emitUnconditionalSet(jit, ObservedResults::NonNegZeroDouble);
 
-        jit.move(m_result, m_scratchGPR);
+        jit.move(m_result.payloadGPR(), m_scratchGPR);
         jit.urshiftPtr(CCallHelpers::Imm32(52), m_scratchGPR);
         jit.and32(CCallHelpers::Imm32(0x7ff), m_scratchGPR);
         CCallHelpers::Jump noInt52Overflow = jit.branch32(CCallHelpers::LessThanOrEqual, m_scratchGPR, CCallHelpers::TrustedImm32(0x431));
@@ -199,7 +205,32 @@ bool JITMulGenerator::generateFastPath(CCallHelpers& jit, CCallHelpers::JumpList
         noInt52Overflow.link(&jit);
 
         done.link(&jit);
-        jit.sub64(GPRInfo::numberTagRegister, m_result); // Box the double.
+        jit.sub64(GPRInfo::numberTagRegister, m_result.payloadGPR());
+#else
+        jit.boxDouble(m_leftFPR, m_result);
+        CCallHelpers::JumpList notNegativeZero;
+        notNegativeZero.append(jit.branch32(CCallHelpers::NotEqual, m_result.payloadGPR(), CCallHelpers::TrustedImm32(0)));
+        notNegativeZero.append(jit.branch32(CCallHelpers::NotEqual, m_result.tagGPR(), CCallHelpers::TrustedImm32(negativeZeroBits >> 32)));
+
+        arithProfile->emitUnconditionalSet(jit, ObservedResults::NegZeroDouble);
+        CCallHelpers::Jump done = jit.jump();
+
+        notNegativeZero.link(&jit);
+        arithProfile->emitUnconditionalSet(jit, ObservedResults::NonNegZeroDouble);
+
+        jit.move(m_result.tagGPR(), m_scratchGPR);
+        jit.urshiftPtr(CCallHelpers::Imm32(52 - 32), m_scratchGPR);
+        jit.and32(CCallHelpers::Imm32(0x7ff), m_scratchGPR);
+        CCallHelpers::Jump noInt52Overflow = jit.branch32(CCallHelpers::LessThanOrEqual, m_scratchGPR, CCallHelpers::TrustedImm32(0x431));
+
+        arithProfile->emitUnconditionalSet(jit, ObservedResults::Int52Overflow);
+
+        endJumpList.append(noInt52Overflow);
+        if (m_scratchGPR == m_result.tagGPR() || m_scratchGPR == m_result.payloadGPR())
+            jit.boxDouble(m_leftFPR, m_result);
+
+        endJumpList.append(done);
+#endif
     }
 
     return true;

@@ -49,10 +49,26 @@ void CallFrameShuffleData::setupCalleeSaveRegisters(const RegisterAtOffsetList* 
 
         int saveSlotIndexInCPURegisters = entry.offsetAsIndex();
 
+#if USE(JSVALUE64)
         // CPU registers are the same size as virtual registers
         VirtualRegister saveSlot { saveSlotIndexInCPURegisters };
         registers[entry.reg()]
             = ValueRecovery::displacedInJSStack(saveSlot, DataFormatJS);
+#elif USE(JSVALUE32_64)
+        if (entry.reg().isGPR()) {
+            static_assert(!PayloadOffset || !TagOffset);
+            static_assert(PayloadOffset == 4 || TagOffset == 4);
+            bool inTag = (saveSlotIndexInCPURegisters & 1) == !!TagOffset;
+            if (saveSlotIndexInCPURegisters < 0)
+                saveSlotIndexInCPURegisters -= 1;
+            VirtualRegister saveSlot { saveSlotIndexInCPURegisters / 2 };
+            registers[entry.reg()] = ValueRecovery::calleeSaveGPRDisplacedInJSStack(saveSlot, inTag);
+        } else {
+            ASSERT(!(saveSlotIndexInCPURegisters & 1));
+            VirtualRegister saveSlot { saveSlotIndexInCPURegisters / 2 };
+            registers[entry.reg()] = ValueRecovery::displacedInJSStack(saveSlot, DataFormatDouble);
+        }
+#endif
     }
 
     for (Reg reg = Reg::first(); reg <= Reg::last(); reg = reg.next()) {
@@ -62,7 +78,11 @@ void CallFrameShuffleData::setupCalleeSaveRegisters(const RegisterAtOffsetList* 
         if (registers[reg])
             continue;
 
+#if USE(JSVALUE64)
         registers[reg] = ValueRecovery::inRegister(reg, DataFormatJS);
+#elif USE(JSVALUE32_64)
+        registers[reg] = ValueRecovery::inRegister(reg, reg.isGPR() ? DataFormatInt32 : DataFormatDouble);
+#endif
     }
 }
 
@@ -71,7 +91,9 @@ CallFrameShuffleData CallFrameShuffleData::createForBaselineOrLLIntTailCall(cons
     CallFrameShuffleData shuffleData;
     shuffleData.numPassedArgs = bytecode.m_argc;
     shuffleData.numParameters = numParameters;
+#if USE(JSVALUE64)
     shuffleData.numberTagRegister = GPRInfo::numberTagRegister;
+#endif
     shuffleData.numLocals = bytecode.m_argv - sizeof(CallerFrameAndPC) / sizeof(Register);
     shuffleData.args.grow(bytecode.m_argc);
     for (unsigned i = 0; i < bytecode.m_argc; ++i) {
@@ -80,7 +102,11 @@ CallFrameShuffleData CallFrameShuffleData::createForBaselineOrLLIntTailCall(cons
                 virtualRegisterForArgumentIncludingThis(i) - bytecode.m_argv,
                 DataFormatJS);
     }
-    shuffleData.callee = ValueRecovery::inGPR(BaselineJITRegisters::Call::calleeGPR, DataFormatJS);
+#if USE(JSVALUE64)
+    shuffleData.callee = ValueRecovery::inGPR(BaselineJITRegisters::Call::calleeJSR.payloadGPR(), DataFormatJS);
+#elif USE(JSVALUE32_64)
+    shuffleData.callee = ValueRecovery::inPair(BaselineJITRegisters::Call::calleeJSR.tagGPR(), BaselineJITRegisters::Call::calleeJSR.payloadGPR());
+#endif
     shuffleData.setupCalleeSaveRegisters(&RegisterAtOffsetList::llintBaselineCalleeSaveRegisters());
     shuffleData.shrinkToFit();
     return shuffleData;

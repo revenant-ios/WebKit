@@ -48,10 +48,12 @@ concept canMakeExceptionOperationResult =
     std::is_standard_layout_v<T>
     && std::is_trivially_copyable_v<T>
     && std::is_trivially_default_constructible_v<T>
-#if CPU(ARM64)
+#if CPU(ARM64) || CPU(ARM_THUMB2)
     && !std::is_floating_point_v<T> // The ARM64 ABI says that this should be returned in x0 instead of d0. Seems unlikely it's worth it to do the extra fmov.
 #endif
     && sizeof(T) <= sizeof(CPURegister);
+
+#if USE(JSVALUE64)
 
 template<typename T>
 concept shouldZeroExtendInExceptionResult = sizeof(T) < sizeof(UCPURegister) && std::is_integral_v<T>;
@@ -156,6 +158,114 @@ ALWAYS_INLINE T makeOperationResult(Scope& scope, T result)
 {
     RELEASE_AND_RETURN(scope, result);
 }
+
+#else
+
+enum class ExceptionOperationResultTag : uint64_t { };
+
+struct ExceptionOperationResultVoid {
+    Exception* exception;
+};
+
+template<typename T>
+using ExceptionOperationResult = std::conditional_t<(std::is_same_v<T, void>), ExceptionOperationResultVoid, ExceptionOperationResultTag>;
+
+template<typename OperationType>
+concept OperationHasResult = FunctionTraits<OperationType>::hasResult && !std::is_same_v<typename FunctionTraits<OperationType>::ResultType, ExceptionOperationResult<void>>;
+
+template<typename OperationType>
+concept OperationIsVoid = !FunctionTraits<OperationType>::hasResult || std::is_same_v<typename FunctionTraits<OperationType>::ResultType, ExceptionOperationResult<void>>;
+
+template<typename T>
+struct IsExceptionOperationResult : std::false_type { };
+
+template<>
+struct IsExceptionOperationResult<ExceptionOperationResultTag> : std::true_type { };
+
+template<>
+struct IsExceptionOperationResult<ExceptionOperationResultVoid> : std::true_type { };
+
+template<typename T>
+concept isExceptionOperationResult = IsExceptionOperationResult<T>::value;
+
+template<typename T>
+using OperationReturnType = std::conditional_t<(assertNotOperationSignature<T> && (std::is_same_v<T, void> || canMakeExceptionOperationResult<T>)), ExceptionOperationResult<T>, T>;
+
+static ALWAYS_INLINE ExceptionOperationResultTag asExceptionResultBase(uint32_t value, Exception* exception)
+{
+    uint32_t v = std::bit_cast<uint32_t>(value);
+    return std::bit_cast<ExceptionOperationResultTag>(
+        static_cast<long long>(v)
+        | (static_cast<long long>(reinterpret_cast<uint32_t>(exception)) << 32));
+}
+
+template<typename T>
+requires (sizeof(T) == sizeof(uint32_t))
+static ALWAYS_INLINE ExceptionOperationResultTag asExceptionResult(T value, Exception* exception)
+{
+    uint32_t v = std::bit_cast<uint32_t>(value);
+    return asExceptionResultBase(v, exception);
+}
+
+template<typename T>
+requires (sizeof(T) < sizeof(uint32_t))
+static ALWAYS_INLINE ExceptionOperationResultTag asExceptionResult(T value, Exception* exception)
+{
+    uint32_t v = static_cast<uint32_t>(value);
+    return asExceptionResultBase(v, exception);
+}
+
+template<typename From>
+struct ExceptionOperationImplicitResult {
+
+    ALWAYS_INLINE operator ExceptionOperationResultTag()
+    {
+        return asExceptionResult(value, exception);
+    }
+
+    template<typename To>
+    ALWAYS_INLINE operator To()
+    {
+        return static_cast<To>(value);
+    }
+
+    From value;
+    Exception* exception;
+};
+
+template<>
+struct ExceptionOperationImplicitResult<void> {
+    ALWAYS_INLINE operator ExceptionOperationResultVoid()
+    {
+        return { exception };
+    }
+
+    Exception* exception;
+};
+
+template<typename Scope, typename T>
+requires canMakeExceptionOperationResult<T>
+ALWAYS_INLINE ExceptionOperationImplicitResult<T> makeOperationResult(Scope& scope, T result)
+{
+    static_assert(assertNotOperationSignature<T>);
+    return { result, scope.exception() };
+}
+
+template<typename Scope>
+ALWAYS_INLINE ExceptionOperationImplicitResult<void> makeOperationResult(Scope& scope)
+{
+    return { scope.exception() };
+}
+
+template<typename Scope, typename T>
+requires (!canMakeExceptionOperationResult<T>)
+ALWAYS_INLINE T makeOperationResult(Scope& scope, T result)
+{
+    static_assert(assertNotOperationSignature<T>);
+    RELEASE_AND_RETURN(scope, result);
+}
+
+#endif
 
 #define OPERATION_RETURN(scope__, ...) return makeOperationResult(scope__, ## __VA_ARGS__)
 #define OPERATION_RETURN_IF_EXCEPTION(scope__, ...) RETURN_IF_EXCEPTION(scope__, makeOperationResult(scope__, ## __VA_ARGS__))

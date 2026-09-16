@@ -32,7 +32,12 @@
 #include <wtf/RefPtr.h>
 #include <wtf/text/CString.h>
 
+#if CPU(ARM_THUMB2) && ENABLE(JIT)
+#define ASSERT_VALID_CODE_OFFSET(offset) \
+    ASSERT(!(offset & 1))
+#else
 #define ASSERT_VALID_CODE_OFFSET(offset) // Anything goes!
+#endif
 
 namespace JSC {
 

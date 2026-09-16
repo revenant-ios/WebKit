@@ -29,7 +29,7 @@
 #include <wtf/TZoneMallocInlines.h>
 
 #if ENABLE(ASSEMBLER)
-#if OS(DARWIN) || OS(LINUX)
+#if (OS(DARWIN) || OS(LINUX)) && CPU(ADDRESS64)
 
 #include "CallFrame.h"
 #include "CallFrameInlines.h"
@@ -688,7 +688,9 @@ private:
         uint32_t numCommands;
         uint32_t sizeOfCommands;
         uint32_t flags;
+#if USE(JSVALUE64)
         uint32_t reserved;
+#endif
     } __attribute__((packed,aligned(1)));
 
     struct MachOSegmentCommand {
@@ -861,7 +863,12 @@ private:
     {
         ASSERT(!writer->position());
         Writer::Slot<ELFHeader> header = writer->createSlotHere<ELFHeader>();
-#if CPU(X86_64) || CPU(ARM64) || CPU(RISCV64)
+#if CPU(ARM_THUMB2)
+        const uint8_t ident[16] = {
+            0x7F, 'E', 'L', 'F', 1, 1, 1, 0,
+            0, 0, 0, 0, 0, 0, 0, 0
+        };
+#elif CPU(X86_64) || CPU(ARM64) || CPU(RISCV64)
         const uint8_t ident[16] = {
             0x7F, 'E', 'L', 'F', 2, 1, 1, 0,
             0, 0, 0, 0, 0, 0, 0, 0
@@ -876,6 +883,8 @@ private:
         // System V ABI, AMD64 Supplement
         // http://www.x86-64.org/documentation/abi.pdf
         header->machine = 62;
+#elif CPU(ARM_THUMB2)
+        header->machine = 40;
 #elif CPU(ARM64)
         // AARCH64
         header->machine = 0xB7;
@@ -964,7 +973,26 @@ public:
 
     Binding binding() const { return static_cast<Binding>(m_info >> 4); }
 
-#if CPU(X86_64) || CPU(ARM64) || CPU(RISCV64)
+#if CPU(ARM_THUMB2)
+    struct SerializedLayout {
+        SerializedLayout(uint32_t name, uintptr_t value, uintptr_t size, Binding binding, Type type, uint16_t section)
+            : m_name(name)
+            , m_value(value)
+            , m_size(size)
+            , m_info((binding << 4) | type)
+            , m_other(0)
+            , m_section(section)
+        {
+        }
+
+        uint32_t m_name;
+        uintptr_t m_value;
+        uintptr_t m_size;
+        uint8_t m_info;
+        uint8_t m_other;
+        uint16_t m_section;
+    } __attribute__((packed,aligned(1)));
+#elif CPU(X86_64) || CPU(ARM64) || CPU(RISCV64)
     struct SerializedLayout {
         SerializedLayout(uint32_t name, uintptr_t value, uintptr_t size, Binding binding, Type type, uint16_t section)
             : m_name(name)
@@ -1275,7 +1303,7 @@ void UnwindInfoSection::writeFDEState(Ref<Writer> writer)
     writer->writeULEB128(RegisterFP);
     writer->writeSLEB128(0);
     writer->write<uint8_t>(AdvanceLoc1);
-    writer->write<uint8_t>(4);
+    writer->write<uint8_t>(is32Bit() ? 2 : 4);
     writer->write<uint8_t>(DefCFASF);
     writer->writeULEB128(RegisterFP);
     writer->writeSLEB128(static_cast<int32_t>(sizeof(CallerFrameAndPC)));
@@ -1320,7 +1348,7 @@ static JITCodeEntry* createELFObject(Ref<CodeDescription> desc)
         desc->codeSize(), ELFSection::FlagAlloc | ELFSection::FlagExec));
 
     createSymbolsTable(desc, &elf, textSectionIndex);
-    if constexpr (isARM64())
+    if constexpr (isARM64() || is32Bit())
         elf.addSection(WTF::makeUnique<UnwindInfoSection>(desc));
 
     elf.write(writer);
@@ -1459,5 +1487,5 @@ void GdbJIT::log(const UTF8CString&, MacroAssemblerCodeRef<LinkBufferPtrTag>) { 
 
 } // namespace JSC
 
-#endif // OS(DARWIN) || OS(LINUX)
+#endif
 #endif // ENABLE(ASSEMBLER)
