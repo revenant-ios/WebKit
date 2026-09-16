@@ -1364,6 +1364,7 @@ set(WebCore_NON_SVG_IDL_FILES
     html/TimeRanges.idl
     html/URLSearchParams.idl
     html/UserActivation.idl
+    page/Scheduling.idl
     html/ValidityState.idl
     html/VideoFrameMetadata.idl
     html/VideoFrameRequestCallback.idl
@@ -2126,6 +2127,7 @@ set(WebCore_SUPPLEMENTAL_IDL_FILES
     page/DOMWindow+RequestIdleCallback.idl
     page/DOMWindow+Selection.idl
     page/DOMWindow+VisualViewport.idl
+    page/Navigator+Scheduling.idl
     page/Navigator+LoginStatus.idl
     page/Navigator+UserActivation.idl
     page/NavigatorCookies.idl
@@ -2275,7 +2277,7 @@ if (USE_ANGLE_EGL)
     )
 elseif (USE_LIBEPOXY)
     list(APPEND WebCore_LIBRARIES Epoxy::Epoxy)
-else ()
+elseif (ENABLE_WEBGL)
     list(APPEND WebCore_LIBRARIES OpenGL::GLES)
 
     list(APPEND WebCore_SYSTEM_INCLUDE_DIRECTORIES
@@ -3292,6 +3294,17 @@ if (NOT USE_HEADER_MAPS)
 endif ()
 
 WEBKIT_FRAMEWORK(WebCore)
+
+if (WEBKIT_IOS6_SIZE_OPTIMIZED)
+    foreach (_sizeTarget WebCore WebCoreDOMAndRendering WebCoreBindings WebCoreSVG WebCoreHTML WebCorePAL)
+        if (TARGET ${_sizeTarget})
+            get_target_property(_sizeTargetType ${_sizeTarget} TYPE)
+            if (NOT _sizeTargetType STREQUAL "INTERFACE_LIBRARY" AND NOT _sizeTargetType STREQUAL "UTILITY")
+                target_compile_options(${_sizeTarget} PRIVATE -Oz)
+            endif ()
+        endif ()
+    endforeach ()
+endif ()
 
 if (USE_APPLE_INTERNAL_SDK)
     WEBKIT_TARGET_USE_PGO(WebCore PROFILE WebCore)

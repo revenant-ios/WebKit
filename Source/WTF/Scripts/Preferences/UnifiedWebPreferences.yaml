@@ -343,12 +343,7 @@ AllowsInlineMediaPlayback:
   type: bool
   status: embedder
   webKitLegacyPreferenceKey: WebKitMediaPlaybackAllowsInline
-  defaultValue:
-    "PLATFORM(IOS_FAMILY)": false
-    default: true
-    WebKitLegacy:
-      "PLATFORM(IOS_FAMILY)": WebKit::defaultAllowsInlineMediaPlayback()
-      default: true
+  defaultValue: true
 
 AllowsInlineMediaPlaybackAfterFullscreen:
   type: bool
@@ -512,9 +507,11 @@ AsyncClipboardAPIEnabled:
   humanReadableDescription: "Enable the async clipboard API"
   defaultValue:
     default: false
+    WebKitLegacy: true
     WebKit:
       "PLATFORM(COCOA) || PLATFORM(GTK) || PLATFORM(WPE) || PLATFORM(WIN)" : true
       default: false
+    WebCore: true
 
 AsyncClipboardRichContentEnabled:
   type: bool
@@ -703,7 +700,9 @@ BeaconAPIEnabled:
   humanReadableDescription: "Beacon API"
   defaultValue:
     default: false
+    WebKitLegacy: true
     WebKit: true
+    WebCore: true
 
 BidiContentAwarePasteEnabled:
   type: bool
@@ -756,9 +755,8 @@ BroadcastChannelEnabled:
   category: dom
   humanReadableName: "BroadcastChannel API"
   humanReadableDescription: "BroadcastChannel API"
-  defaultValue:
-    default: true
-    WebKitLegacy: false
+  defaultValue: true
+
   sharedPreferenceForWebProcess: true
   richJavaScript: true
 
@@ -1121,9 +1119,7 @@ CSSScrollbarGutterEnabled:
   category: css
   humanReadableName: "CSS scrollbar-gutter property"
   humanReadableDescription: "Enable scrollbar-gutter CSS property"
-  defaultValue:
-    default: true
-    WebKitLegacy: false
+  defaultValue: true
 
 CSSScrollbarWidthEnabled:
   type: bool
@@ -1131,9 +1127,7 @@ CSSScrollbarWidthEnabled:
   category: css
   humanReadableName: "CSS scrollbar-width property"
   humanReadableDescription: "Enable scrollbar-width CSS property"
-  defaultValue:
-    default: true
-    WebKitLegacy: false
+  defaultValue: true
 
 CSSSelectorJITCompilerEnabled:
   type: bool
@@ -1269,9 +1263,9 @@ CSSUnprefixedBackdropFilterEnabled:
   humanReadableName: "CSS Unprefixed Backdrop Filter"
   humanReadableDescription: "Enable unprefixed backdrop-filter CSS property"
   defaultValue:
-    "ENABLE(UNPREFIXED_BACKDROP_FILTER)": true
     default: false
-    WebKitLegacy: false
+    WebKitLegacy: true
+    WebCore: true
 
 CSSUserSelectEnabled:
   type: bool
@@ -1443,7 +1437,9 @@ ClearSiteDataHTTPHeaderEnabled:
   humanReadableDescription: "Enable Clear-Site-Data HTTP Header support"
   defaultValue:
     default: false
+    WebKitLegacy: true
     WebKit: true
+    WebCore: true
 
 CloseWatcherEnabled:
   type: bool
@@ -1500,7 +1496,9 @@ CompressionStreamEnabled:
   humanReadableDescription: "Enable Compression Stream API"
   defaultValue:
     default: false
+    WebKitLegacy: true
     WebKit: true
+    WebCore: true
 
 ConsistentQueryParameterFilteringInternalQuirkEnabled:
   type: bool
@@ -1927,7 +1925,9 @@ DownloadAttributeEnabled:
   status: embedder
   defaultValue:
     default: false
+    WebKitLegacy: true
     WebKit: true
+    WebCore: true
 
 DynamicSiteInterventionsEnabled:
   type: bool
@@ -2098,9 +2098,7 @@ EventTimingEnabled:
   category: dom
   humanReadableName: "Event Timing API"
   humanReadableDescription: "Enable the Event Timing API and supporting instrumentation"
-  defaultValue:
-    default: true
-    WebKitLegacy: false
+  defaultValue: true
 
 ExperimentalSandboxEnabled:
   type: bool
@@ -2406,9 +2404,10 @@ FullScreenEnabled:
   hidden: EXPERIMENTAL_FULLSCREEN_API_HIDDEN
   inspectorOverride: true
   defaultValue:
-    "PLATFORM(GTK) || PLATFORM(WPE)": true
     default: false
-    WebKitLegacy: false
+    WebKitLegacy: true
+    WebCore: true
+
   sharedPreferenceForWebProcess: true
 
 FullScreenKeyboardLock:
@@ -2511,11 +2510,7 @@ GetBoundingClientRectZoomedEnabled:
   category: dom
   humanReadableName: "Get(Bounding)ClientRect API zoomed"
   humanReadableDescription: "Get(Bounding)ClientRect API return a zoomed rect"
-  defaultValue:
-    "PLATFORM(IOS_FAMILY)": WebKit::defaultGetBoundingClientRectZoomedEnabled()
-    default: true
-    WebKitLegacy: false
-    WebCore: true
+  defaultValue: true
 
 GetUserMediaRequiresFocus:
   type: bool
@@ -2931,11 +2926,7 @@ IndexedDBSQLiteMemoryBackingStoreEnabled:
 InlineMediaPlaybackRequiresPlaysInlineAttribute:
   type: bool
   status: embedder
-  defaultValue:
-    default: false
-    WebKitLegacy:
-      "PLATFORM(IOS_FAMILY)": WebKit::defaultInlineMediaPlaybackRequiresPlaysInlineAttribute()
-      default: false
+  defaultValue: false
 
 InputMethodUsesCorrectKeyEventOrder:
   type: bool
@@ -3118,9 +3109,10 @@ InteractiveFormValidationEnabled:
   webKitLegacyBinding: custom
   defaultValue:
     default: false
+    WebKitLegacy: true
     WebKit: true
+    WebCore: true
 
-# FIXME: Is this implemented for WebKitLegacy? If not, this should be excluded from WebKitLegacy entirely (though we should still set the default value to false when initializing settings).
 InterruptAudioOnPageVisibilityChangeEnabled:
   type: bool
   status: embedder
@@ -3420,7 +3412,9 @@ LazyIframeLoadingEnabled:
   humanReadableDescription: "Enable lazy iframe loading support"
   defaultValue:
     default: false
+    WebKitLegacy: true
     WebKit: true
+    WebCore: true
 
 LazyImageLoadingEnabled:
   type: bool
@@ -3430,7 +3424,9 @@ LazyImageLoadingEnabled:
   humanReadableDescription: "Enable lazy image loading support"
   defaultValue:
     default: false
+    WebKitLegacy: true
     WebKit: true
+    WebCore: true
 
 LegacyEncryptedMediaAPIEnabled:
   type: bool
@@ -3863,9 +3859,10 @@ MediaDevicesEnabled:
   humanReadableDescription: "Enable media devices"
   condition: ENABLE(MEDIA_STREAM)
   defaultValue:
-    "PLATFORM(GTK) || PLATFORM(WPE)": true
     default: false
-    WebKitLegacy: false
+    WebKitLegacy: true
+    WebCore: true
+
   disableInLockdownMode: true
 
 MediaEnabled:
@@ -4369,9 +4366,8 @@ NotificationsEnabled:
   humanReadableDescription: "Enable the Notifications API"
   condition: ENABLE(NOTIFICATIONS)
   inspectorOverride: true
-  defaultValue:
-    "PLATFORM(IOS_FAMILY)": false
-    default: true
+  defaultValue: true
+
   disableInLockdownMode: true
   sharedPreferenceForWebProcess: true
   richJavaScript: true
@@ -4481,10 +4477,7 @@ OverscrollBehaviorEnabled:
   category: css
   humanReadableName: "CSS Overscroll Behavior"
   humanReadableDescription: "Enable CSS overscroll-behavior"
-  defaultValue:
-    "PLATFORM(WIN)": false
-    default: true
-    WebKitLegacy: false
+  defaultValue: true
 
 PDFJSViewerEnabled:
   type: bool
@@ -4605,6 +4598,14 @@ PeerConnectionVideoScalingAdaptationDisabled:
   defaultValue: false
 
 # FIXME: Is this implemented for WebKitLegacy? If not, this should be excluded from WebKitLegacy entirely.
+PendingStylesheetRenderingTimeout:
+  type: double
+  status: embedder
+  webKitLegacyPreferenceKey: WebKitPendingStylesheetRenderingTimeoutPreferenceKey
+  humanReadableName: "Pending Stylesheet Rendering Timeout"
+  humanReadableDescription: "Seconds a stylesheet pending in <head> may block building the render tree before the document is rendered unstyled anyway. Negative means block indefinitely."
+  defaultValue: 1
+
 PerElementSpeakerSelectionEnabled:
   type: bool
   status: internal
@@ -4960,7 +4961,10 @@ RequestIdleCallbackEnabled:
   category: dom
   humanReadableName: "requestIdleCallback"
   humanReadableDescription: "Enable requestIdleCallback support"
-  defaultValue: false
+  defaultValue:
+    default: false
+    WebKitLegacy: true
+    WebCore: true
 
 RequestStorageAccessThrowsExceptionUntilReload:
   type: bool
@@ -5230,9 +5234,7 @@ ScrollToTextFragmentEnabled:
   category: dom
   humanReadableName: "Scroll To Text Fragment"
   humanReadableDescription: "Enable Scroll To Text Fragment"
-  defaultValue:
-    default: true
-    WebKitLegacy: false
+  defaultValue: true
 
 ScrollToTextFragmentFeatureDetectionEnabled:
   type: bool
@@ -5283,9 +5285,7 @@ ScrollendEventEnabled:
   category: dom
   humanReadableName: "scrollend event"
   humanReadableDescription: "Enable scrollend event"
-  defaultValue:
-    default: true
-    WebKitLegacy: false
+  defaultValue: true
 
 ScrollingPerformanceTestingEnabled:
   type: bool
@@ -5790,7 +5790,9 @@ SpeculationRulesPrefetchEnabled:
   category: html
   humanReadableName: "SpeculationRules prefetch"
   humanReadableDescription: "SpeculationRules prefetch"
-  defaultValue: true
+  defaultValue:
+    default: false
+    WebKit: true
   disableInLockdownMode: true
   sharedPreferenceForWebProcess: true
   richJavaScript: true
@@ -5978,9 +5980,7 @@ TargetTextPseudoElementEnabled:
   category: css
   humanReadableName: "::target-text pseudo-element"
   humanReadableDescription: "Enable the ::target-text CSS pseudo-element"
-  defaultValue:
-    default: true
-    WebKitLegacy: false
+  defaultValue: true
 
 TelephoneNumberParsingEnabled:
   type: bool
@@ -6022,9 +6022,11 @@ TextAreasAreResizable:
   webcoreOnChange: setNeedsRecalcStyleInAllFrames
   defaultValue:
     default: false
+    WebKitLegacy: true
     WebKit:
       "PLATFORM(IOS_FAMILY)": false
       default: true
+    WebCore: true
 
 TextAutosizingEnabled:
   type: bool
@@ -6508,7 +6510,9 @@ UserActivationAPIEnabled:
   humanReadableDescription: "Enable User Activation API"
   defaultValue:
     default: false
+    WebKitLegacy: true
     WebKit: true
+    WebCore: true
 
 UserGesturePromisePropagationEnabled:
   type: bool
@@ -6673,12 +6677,7 @@ VisualViewportAPIEnabled:
   status: mature
   humanReadableName: "Visual Viewport API"
   humanReadableDescription: "Enable Visual Viewport API"
-  defaultValue:
-    default: true
-    WebKitLegacy:
-      "PLATFORM(IOS_FAMILY)" : false
-      default: true
-    WebCore: false
+  defaultValue: true
 
 VisualViewportEnabled:
   type: bool
@@ -7041,9 +7040,8 @@ WebGLEnabled:
   status: mature
   humanReadableName: "WebGL"
   humanReadableDescription: "Enable WebGL"
-  defaultValue:
-    default: true
-    WebCore: false
+  defaultValue: true
+
   disableInLockdownMode: true
   sharedPreferenceForWebProcess: true
   richJavaScript: true
@@ -7095,9 +7093,8 @@ WebLocksAPIEnabled:
   category: dom
   humanReadableName: "Web Locks API"
   humanReadableDescription: "Web Locks API"
-  defaultValue:
-    default: true
-    WebKitLegacy: false
+  defaultValue: true
+
   disableInLockdownMode: true
   sharedPreferenceForWebProcess: true
   richJavaScript: true
@@ -7329,9 +7326,12 @@ WebShareEnabled:
   humanReadableDescription: "Enable support for share sheet via Web Share API"
   defaultValue:
     default: false
+    WebKitLegacy: true
     WebKit:
       "PLATFORM(COCOA) && !PLATFORM(WATCHOS) && !PLATFORM(APPLETV)": true
       default: false
+    WebCore: true
+
   sharedPreferenceForWebProcess: true
   richJavaScript: true
   disableInLockdownMode: true
