@@ -28,6 +28,8 @@
  */
 
 #import "WebHTMLView.h"
+#include <dlfcn.h>
+#import <objc/runtime.h>
 
 #import "DOMCSSStyleDeclarationInternal.h"
 #import "DOMDocumentFragmentInternal.h"
@@ -147,11 +149,21 @@
 #import <pal/spi/cf/CFUtilitiesSPI.h>
 #import <pal/spi/cocoa/NSAttributedStringSPI.h>
 #import <pal/spi/cocoa/NSURLFileTypeMappingsSPI.h>
+#if PLATFORM(MAC)
 #import <pal/spi/mac/NSMenuSPI.h>
+#endif
+#if PLATFORM(MAC)
 #import <pal/spi/mac/NSScrollerImpSPI.h>
+#endif
+#if PLATFORM(MAC)
 #import <pal/spi/mac/NSSpellCheckerSPI.h>
+#endif
+#if PLATFORM(MAC)
 #import <pal/spi/mac/NSViewSPI.h>
+#endif
+#if PLATFORM(MAC)
 #import <pal/spi/mac/NSWindowSPI.h>
+#endif
 #import <wtf/BlockObjCExceptions.h>
 #import <wtf/MainThread.h>
 #import <wtf/MathExtras.h>
@@ -170,8 +182,12 @@
 #import "WebNSPasteboardExtras.h"
 #import <AppKit/NSAccessibility.h>
 #import <WebCore/PlatformEventFactoryMac.h>
+#if PLATFORM(MAC)
 #import <pal/spi/mac/NSMenuSPI.h>
+#endif
+#if PLATFORM(MAC)
 #import <pal/spi/mac/NSTextInputContextSPI.h>
+#endif
 #endif
 
 #if PLATFORM(IOS_FAMILY)
@@ -6064,19 +6080,19 @@ ALLOW_DEPRECATED_DECLARATIONS_END
         switch ([s characterAtIndex:0]) {
         case NSBackspaceCharacter:
         case NSDeleteCharacter:
-            [[webView _UIKitDelegateForwarder] deleteFromInputWithFlags:event.keyboardFlags];
+            [webView _sendDeleteFromInputWithFlags:event.keyboardFlags];
             return YES;
         case NSEnterCharacter:
         case NSCarriageReturnCharacter:
             if (isCharEvent) {
                 // Map \r from HW keyboard to \n to match the behavior of the soft keyboard.
-                [[webView _UIKitDelegateForwarder] addInputString:@"\n" withFlags:0];
+                [webView _sendInputString:@"\n" withFlags:0 fromVariantKey:NO];
                 return YES;
             }
             break;
         default:
             if (isCharEvent) {
-                [[webView _UIKitDelegateForwarder] addInputString:event.characters withFlags:event.keyboardFlags];
+                [webView _sendInputString:event.characters withFlags:event.keyboardFlags fromVariantKey:[event isPopupVariant]];
                 return YES;
             }
         }

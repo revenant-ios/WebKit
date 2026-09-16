@@ -1,3 +1,6 @@
+#ifndef WebKitLegacyDOM_DOMHTMLFrameElement_h
+#define WebKitLegacyDOM_DOMHTMLFrameElement_h
+
 /*
  * Copyright (C) 2004-2016 Apple Inc. All rights reserved.
  *
@@ -45,3 +48,5 @@ WEBKIT_CLASS_DEPRECATED_MAC(10_4, 10_14)
 @property (readonly) int width WEBKIT_AVAILABLE_MAC(10_5);
 @property (readonly) int height WEBKIT_AVAILABLE_MAC(10_5);
 @end
+
+#endif

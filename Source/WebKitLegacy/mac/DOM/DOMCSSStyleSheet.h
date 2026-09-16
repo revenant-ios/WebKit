@@ -1,3 +1,6 @@
+#ifndef WebKitLegacyDOM_DOMCSSStyleSheet_h
+#define WebKitLegacyDOM_DOMCSSStyleSheet_h
+
 /*
  * Copyright (C) 2004-2016 Apple Inc. All rights reserved.
  *
@@ -44,3 +47,5 @@ WEBKIT_CLASS_DEPRECATED_MAC(10_4, 10_14)
 @interface DOMCSSStyleSheet (DOMCSSStyleSheetDeprecated)
 - (unsigned)insertRule:(NSString *)rule :(unsigned)index WEBKIT_DEPRECATED_MAC(10_4, 10_5);
 @end
+
+#endif

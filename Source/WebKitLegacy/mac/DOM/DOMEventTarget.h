@@ -1,3 +1,6 @@
+#ifndef WebKitLegacyDOM_DOMEventTarget_h
+#define WebKitLegacyDOM_DOMEventTarget_h
+
 /*
  * Copyright (C) 2004-2016 Apple Inc. All rights reserved.
  *
@@ -38,3 +41,5 @@ WEBKIT_CLASS_DEPRECATED_MAC(10_4, 10_14)
 - (void)addEventListener:(NSString *)type :(id <DOMEventListener>)listener :(BOOL)useCapture WEBKIT_DEPRECATED_MAC(10_4, 10_5);
 - (void)removeEventListener:(NSString *)type :(id <DOMEventListener>)listener :(BOOL)useCapture WEBKIT_DEPRECATED_MAC(10_4, 10_5);
 @end
+
+#endif

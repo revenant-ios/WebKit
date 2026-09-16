@@ -1,3 +1,6 @@
+#ifndef WebKitLegacyDOM_DOMHTMLFieldSetElement_h
+#define WebKitLegacyDOM_DOMHTMLFieldSetElement_h
+
 /*
  * Copyright (C) 2004-2016 Apple Inc. All rights reserved.
  *
@@ -31,3 +34,5 @@ WEBKIT_CLASS_DEPRECATED_MAC(10_4, 10_14)
 @interface DOMHTMLFieldSetElement : DOMHTMLElement
 @property (readonly, strong) DOMHTMLFormElement *form;
 @end
+
+#endif

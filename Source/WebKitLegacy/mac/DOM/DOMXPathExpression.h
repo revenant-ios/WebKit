@@ -1,3 +1,6 @@
+#ifndef WebKitLegacyDOM_DOMXPathExpression_h
+#define WebKitLegacyDOM_DOMXPathExpression_h
+
 /*
  * Copyright (C) 2004-2016 Apple Inc. All rights reserved.
  *
@@ -36,3 +39,5 @@ WEBKIT_CLASS_DEPRECATED_MAC(10_5, 10_14)
 @interface DOMXPathExpression (DOMXPathExpressionDeprecated)
 - (DOMXPathResult *)evaluate:(DOMNode *)contextNode :(unsigned short)type :(DOMXPathResult *)inResult WEBKIT_DEPRECATED_MAC(10_5, 10_5);
 @end
+
+#endif

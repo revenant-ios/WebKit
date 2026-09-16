@@ -57,7 +57,9 @@
 #import <WebCore/SharedBuffer.h>
 #import <WebCore/SimpleRange.h>
 #import <WebKitLegacy/DOMPrivate.h>
+#if PLATFORM(MAC)
 #import <pal/spi/mac/NSSharingServicePickerSPI.h>
+#endif
 #import <wtf/RuntimeApplicationChecks.h>
 #import <wtf/TZoneMallocInlines.h>
 #import <wtf/URL.h>

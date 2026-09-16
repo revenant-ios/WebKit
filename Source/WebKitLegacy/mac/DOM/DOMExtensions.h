@@ -1,3 +1,6 @@
+#ifndef WebKitLegacyDOM_DOMExtensions_h
+#define WebKitLegacyDOM_DOMExtensions_h
+
 /*
  * Copyright (C) 2004-2016 Apple Inc. All rights reserved.
  * Copyright (C) 2006 Samuel Weinig <sam.weinig@gmail.com>
@@ -106,5 +109,7 @@ typedef struct _WKQuad {
 @interface DOMHTMLSelectElement (DOMHTMLSelectElementExtensions)
 - (DOMNode *)listItemAtIndex:(int)anIndex;
 @end
+
+#endif
 
 #endif

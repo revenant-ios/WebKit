@@ -43,7 +43,9 @@
 #import <WebCore/ValidationBubble.h>
 #import <WebCore/WebCoreJITOperations.h>
 #import <WebCore/WebCoreMainThread.h>
+#if PLATFORM(MAC)
 #import <pal/spi/mac/NSWindowSPI.h>
+#endif
 #import <wtf/MainThread.h>
 #import <wtf/RunLoop.h>
 #import <wtf/SetForScope.h>
@@ -119,6 +121,14 @@ int pluginDatabaseClientCount = 0;
 
 #if !PLATFORM(IOS_FAMILY)
     windowOcclusionDetectionEnabled = YES;
+#else
+    pendingFixedPositionLayoutRect = CGRectNull;
+#if defined(WEBKIT_IOS6)
+    lastAppliedFixedPositionLayoutRect = CGRectNull;
+    pendingLayoutViewportRect = CGRectNull;
+    layoutViewportRectUpdateScheduled = false;
+    preferencesChangedSweepScheduled = NO;
+#endif
 #endif
 
     zoomMultiplier = 1;

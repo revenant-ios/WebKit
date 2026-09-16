@@ -25,8 +25,8 @@
 
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
+#import <QuartzCore/CALayer.h>
 
-@class CALayer;
 @class WebView;
 
 typedef NS_ENUM(NSInteger, WebFixedPositionAnchorEdge) {
@@ -40,7 +40,7 @@ typedef NS_ENUM(NSInteger, WebFixedPositionAnchorEdge) {
 // like position:fixed layers.
 // Can be called without taking the WebThread lock.
 
-@interface WebFixedPositionContent : NSObject
+@interface WebFixedPositionContent : CALayer
 
 - (id)initWithWebView:(WebView *)webView;
 

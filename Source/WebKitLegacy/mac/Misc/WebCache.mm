@@ -161,7 +161,7 @@
     if (!nativeImage)
         return nullptr;
 
-    return nativeImage->platformImage().unsafeGet();
+    return (CGImageRef)CFAutorelease(CGImageRetain(nativeImage->platformImage().get()));
 }
 
 #endif // PLATFORM(IOS_FAMILY)
