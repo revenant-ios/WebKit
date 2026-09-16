@@ -42,6 +42,7 @@
 #include <WebCore/DiagnosticLoggingKeys.h>
 #include <WebCore/Page.h>
 #include <wtf/Borrow.h>
+#include <WebCore/Page.h>
 #include <wtf/DebugUtilities.h>
 #include <wtf/HexNumber.h>
 #include <wtf/SetForScope.h>
