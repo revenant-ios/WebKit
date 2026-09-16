@@ -99,6 +99,11 @@ void SystemHeap::scavenge()
     // Currently |goal| does not affect on the behavior of malloc_zone_pressure_relief if (1) we only scavenge one zone and (2) it is not nanomalloc.
     constexpr size_t goal = 0;
     malloc_zone_pressure_relief(m_zone, goal);
+#if !BUSE(LIBPAS) && !BUSE(MIMALLOC)
+    malloc_zone_t* defaultZone = malloc_default_zone();
+    if (defaultZone != m_zone)
+        malloc_zone_pressure_relief(defaultZone, goal);
+#endif
 }
 
 void SystemHeap::dump()
