@@ -5,6 +5,21 @@ if (WebCore_INSTALL_NAME_DIR)
     )
 endif ()
 
+if (USE_WEBP)
+    list(APPEND WebCore_LIBRARIES WebP::libwebp WebP::demux)
+endif ()
+
+if (USE_OPENSSL)
+    include(platform/OpenSSL.cmake)
+    get_filename_component(IOS6_OPENSSL_LIB_DIR "${WEBKIT_IOS6_CRYPTO_LIB}" DIRECTORY)
+    get_filename_component(IOS6_OPENSSL_ROOT "${IOS6_OPENSSL_LIB_DIR}" DIRECTORY)
+    list(APPEND WebCore_PRIVATE_INCLUDE_DIRECTORIES
+        "${WEBCORE_DIR}/crypto/openssl"
+        "${IOS6_OPENSSL_ROOT}/include"
+    )
+endif ()
+
+make_directory("${CMAKE_BINARY_DIR}/WebCore/Modules")
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/WebCore/Modules")
 configure_file(${WEBCORE_DIR}/WebCore.modulemap ${CMAKE_BINARY_DIR}/WebCore/Modules/module.modulemap COPYONLY)
 configure_file(${WEBCORE_DIR}/WebCore_Private.modulemap ${CMAKE_BINARY_DIR}/WebCore/Modules/module.private.modulemap COPYONLY)
@@ -14,32 +29,94 @@ target_compile_options(WebCore PRIVATE
 
 target_compile_options(WebCore PRIVATE ${WEBKIT_PRIVATE_FRAMEWORKS_COMPILE_FLAG})
 
-target_link_options(WebCore PRIVATE "LINKER:-weak_framework,BrowserEngineKit")
+find_library(BROWSERENGINEKIT_LIBRARY BrowserEngineKit
+    PATHS "${CMAKE_OSX_SYSROOT}/System/Library/Frameworks"
+    NO_DEFAULT_PATH
+)
+if (BROWSERENGINEKIT_LIBRARY)
+    target_link_options(WebCore PRIVATE -weak_framework BrowserEngineKit)
+endif ()
 
 target_link_options(WebCore PRIVATE
     "LINKER:-unexported_symbols_list,${WEBCORE_DIR}/Configurations/WebCore.unexp"
 )
 
 find_library(ACCELERATE_LIBRARY Accelerate)
+if (NOT ACCELERATE_LIBRARY)
+    set(ACCELERATE_LIBRARY "")
+endif ()
 find_library(AUDIOTOOLBOX_LIBRARY AudioToolbox)
+if (NOT AUDIOTOOLBOX_LIBRARY)
+    set(AUDIOTOOLBOX_LIBRARY "")
+endif ()
 find_library(AVFOUNDATION_LIBRARY AVFoundation)
+if (NOT AVFOUNDATION_LIBRARY)
+    set(AVFOUNDATION_LIBRARY "")
+endif ()
 find_library(CFNETWORK_LIBRARY CFNetwork)
+if (NOT CFNETWORK_LIBRARY)
+    set(CFNETWORK_LIBRARY "")
+endif ()
 find_library(COMPRESSION_LIBRARY Compression)
+if (NOT COMPRESSION_LIBRARY)
+    set(COMPRESSION_LIBRARY "")
+endif ()
 find_library(COREAUDIO_LIBRARY CoreAudio)
+if (NOT COREAUDIO_LIBRARY)
+    set(COREAUDIO_LIBRARY "")
+endif ()
 find_library(COREMEDIA_LIBRARY CoreMedia)
+if (NOT COREMEDIA_LIBRARY)
+    set(COREMEDIA_LIBRARY "")
+endif ()
 find_library(FONTPARSER_LIBRARY FontParser HINTS ${CMAKE_OSX_SYSROOT}/System/Library/PrivateFrameworks/FontServices.framework)
+if (NOT FONTPARSER_LIBRARY)
+    set(FONTPARSER_LIBRARY "")
+endif ()
 find_library(IOKIT_LIBRARY IOKit)
+if (NOT IOKIT_LIBRARY)
+    set(IOKIT_LIBRARY "")
+endif ()
 find_library(IOSURFACE_LIBRARY IOSurface)
+if (NOT IOSURFACE_LIBRARY)
+    set(IOSURFACE_LIBRARY "")
+endif ()
 find_library(LIBACCESSIBILITY_LIBRARY Accessibility PATHS ${CMAKE_OSX_SYSROOT}/usr/lib NO_CMAKE_FIND_ROOT_PATH NO_DEFAULT_PATH)
+if (NOT LIBACCESSIBILITY_LIBRARY)
+    set(LIBACCESSIBILITY_LIBRARY "")
+endif ()
 find_library(ACCESSIBILITYSUPPORT_LIBRARY AccessibilitySupport HINTS ${CMAKE_OSX_SYSROOT}/System/Library/PrivateFrameworks)
+if (NOT ACCESSIBILITYSUPPORT_LIBRARY)
+    set(ACCESSIBILITYSUPPORT_LIBRARY "")
+endif ()
 find_library(METAL_LIBRARY Metal)
+if (NOT METAL_LIBRARY)
+    set(METAL_LIBRARY "")
+endif ()
 find_library(NETWORKEXTENSION_LIBRARY NetworkExtension)
+if (NOT NETWORKEXTENSION_LIBRARY)
+    set(NETWORKEXTENSION_LIBRARY "")
+endif ()
 find_library(QUARTZCORE_LIBRARY QuartzCore)
+if (NOT QUARTZCORE_LIBRARY)
+    set(QUARTZCORE_LIBRARY "")
+endif ()
 find_library(SECURITY_LIBRARY Security)
+if (NOT SECURITY_LIBRARY)
+    set(SECURITY_LIBRARY "")
+endif ()
 find_library(SYSTEMCONFIGURATION_LIBRARY SystemConfiguration)
+if (NOT SYSTEMCONFIGURATION_LIBRARY)
+    set(SYSTEMCONFIGURATION_LIBRARY "")
+endif ()
 find_library(UNIFORMTYPEIDENTIFIERS_LIBRARY UniformTypeIdentifiers)
+if (NOT UNIFORMTYPEIDENTIFIERS_LIBRARY)
+    set(UNIFORMTYPEIDENTIFIERS_LIBRARY "")
+endif ()
 find_library(VIDEOTOOLBOX_LIBRARY VideoToolbox)
-find_library(XML2_LIBRARY XML2)
+if (NOT VIDEOTOOLBOX_LIBRARY)
+    set(VIDEOTOOLBOX_LIBRARY "")
+endif ()
 find_library(APPLICATIONSERVICES_LIBRARY ApplicationServices)
 find_library(AUDIOUNIT_LIBRARY AudioUnit)
 find_library(CARBON_LIBRARY Carbon)
@@ -105,7 +182,6 @@ list(APPEND WebCore_LIBRARIES
     ${SYSTEMCONFIGURATION_LIBRARY}
     ${UNIFORMTYPEIDENTIFIERS_LIBRARY}
     ${VIDEOTOOLBOX_LIBRARY}
-    ${XML2_LIBRARY}
 )
 
 if (WEBKIT_SDK_IS_MACOS)
@@ -175,14 +251,33 @@ else ()
     list(APPEND WebCore_PRIVATE_INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}/WebGPU/Headers")
 endif ()
 
+list(APPEND WebCore_PRIVATE_INCLUDE_DIRECTORIES
+    "${CMAKE_SOURCE_DIR}/Source/WebKitLegacy/mac/DOM"
+    "${CMAKE_SOURCE_DIR}/Source/WebKitLegacy/mac/WebCoreSupport"
+    "${CMAKE_SOURCE_DIR}/Source/WebKitLegacy/mac"
+)
+
+set(WebCore_EXTRA_LINK_OPTIONS "SHELL:-Wl,-force_load $<TARGET_FILE:PAL>")
 set(WebCore_EXTRA_LINK_OPTIONS "LINKER:-force_load,$<TARGET_FILE:PAL>")
 
 find_library(COREUI_FRAMEWORK CoreUI HINTS ${CMAKE_OSX_SYSROOT}/System/Library/PrivateFrameworks)
+
+if (NOT COREUI_FRAMEWORK)
+
+    set(COREUI_FRAMEWORK "")
+
+endif ()
 if (COREUI_FRAMEWORK)
     list(APPEND WebCore_LIBRARIES ${COREUI_FRAMEWORK})
 endif ()
 
 find_library(DATADETECTORSCORE_FRAMEWORK DataDetectorsCore HINTS ${CMAKE_OSX_SYSROOT}/System/Library/PrivateFrameworks)
+
+if (NOT DATADETECTORSCORE_FRAMEWORK)
+
+    set(DATADETECTORSCORE_FRAMEWORK "")
+
+endif ()
 if (DATADETECTORSCORE_FRAMEWORK)
     list(APPEND WebCore_LIBRARIES ${DATADETECTORSCORE_FRAMEWORK})
 endif ()
@@ -260,6 +355,7 @@ list(APPEND WebCore_PRIVATE_INCLUDE_DIRECTORIES
     "${WEBCORE_DIR}/platform/graphics/opengl"
     "${WEBCORE_DIR}/platform/graphics/re"
     "${WEBCORE_DIR}/platform/image-decoders"
+    "${WEBCORE_DIR}/platform/image-decoders/webp"
     "${WEBCORE_DIR}/platform/mediacapabilities"
     "${WEBCORE_DIR}/platform/mediarecorder/cocoa"
     "${WEBCORE_DIR}/platform/mediastream/cocoa"
@@ -304,11 +400,6 @@ list(APPEND WebCore_PRIVATE_INCLUDE_DIRECTORIES
     "${WEBCORE_DIR}/rendering/ios"
 
     "${WebCore_PRIVATE_FRAMEWORK_HEADERS_DIR}"
-)
-
-list(APPEND WebCore_SYSTEM_INCLUDE_DIRECTORIES
-    "${CMAKE_OSX_SYSROOT}/usr/include/libxslt"
-    "${CMAKE_OSX_SYSROOT}/usr/include/libxml2"
 )
 
 list(APPEND WebCore_SOURCES
@@ -367,7 +458,6 @@ list(APPEND WebCore_SOURCES
     platform/cocoa/LoggingCocoa.mm
     platform/cocoa/MIMETypeRegistryCocoa.mm
     platform/cocoa/MediaRemoteSoftLink.mm
-    platform/cocoa/NetworkExtensionContentFilter.mm
     platform/cocoa/ParentalControlsContentFilter.mm
     platform/cocoa/PasteboardCocoa.mm
     platform/cocoa/SearchPopupMenuCocoa.mm
@@ -407,23 +497,6 @@ list(APPEND WebCore_SOURCES
     platform/graphics/avfoundation/MediaSelectionGroupAVFObjC.mm
     platform/graphics/avfoundation/WebAVSampleBufferListener.mm
 
-    platform/graphics/avfoundation/objc/AVAssetTrackUtilities.mm
-    platform/graphics/avfoundation/objc/AudioTrackPrivateAVFObjC.mm
-    platform/graphics/avfoundation/objc/AudioTrackPrivateMediaSourceAVFObjC.cpp
-    platform/graphics/avfoundation/objc/CDMInstanceFairPlayStreamingAVFObjC.mm
-    platform/graphics/avfoundation/objc/CDMSessionAVContentKeySession.mm
-    platform/graphics/avfoundation/objc/CDMSessionAVFoundationObjC.mm
-    platform/graphics/avfoundation/objc/ImageDecoderAVFObjC.mm
-    platform/graphics/avfoundation/objc/InbandTextTrackPrivateAVFObjC.mm
-    platform/graphics/avfoundation/objc/MediaPlayerPrivateAVFoundationObjC.mm
-    platform/graphics/avfoundation/objc/MediaPlayerPrivateMediaSourceAVFObjC.mm
-    platform/graphics/avfoundation/objc/MediaSampleAVFObjC.mm
-    platform/graphics/avfoundation/objc/MediaSourcePrivateAVFObjC.mm
-    platform/graphics/avfoundation/objc/QueuedVideoOutput.mm
-    platform/graphics/avfoundation/objc/SourceBufferPrivateAVFObjC.mm
-    platform/graphics/avfoundation/objc/VideoTrackPrivateAVFObjC.cpp
-    platform/graphics/avfoundation/objc/VideoTrackPrivateMediaSourceAVFObjC.mm
-    platform/graphics/avfoundation/objc/WebCoreAVFResourceLoader.mm
 
     platform/graphics/ca/FrameProcessIndicators.cpp
     platform/graphics/ca/GraphicsLayerCA.cpp
@@ -490,7 +563,6 @@ list(APPEND WebCore_SOURCES
     platform/graphics/cocoa/UnrealizedCoreTextFont.cpp
     platform/graphics/cocoa/WebActionDisablingCALayerDelegate.mm
     platform/graphics/cocoa/WebCoreCALayerExtras.mm
-    platform/graphics/cocoa/WebCoreDecompressionSession.mm
     platform/graphics/cocoa/WebLayer.mm
     platform/graphics/cocoa/WebMAudioUtilitiesCocoa.mm
     platform/graphics/cocoa/WebProcessGraphicsContextGLCocoa.mm
@@ -516,12 +588,7 @@ list(APPEND WebCore_SOURCES
 
     platform/mediarecorder/MediaRecorderPrivateWriter.cpp
 
-    platform/mediastream/cocoa/CoreAudioCaptureUnit.mm
-    platform/mediastream/cocoa/MockRealtimeVideoSourceCocoa.mm
-    platform/mediastream/cocoa/RealtimeOutgoingVideoSourceCocoa.cpp
 
-    platform/mediastream/libwebrtc/LibWebRTCAudioModule.cpp
-    platform/mediastream/libwebrtc/LibWebRTCDav1dDecoder.cpp
 
     platform/network/cf/CertificateInfoCFNet.cpp
     platform/network/cf/CookieStorageSessionCFNet.cpp
@@ -1028,8 +1095,6 @@ list(REMOVE_ITEM WebCore_PRIVATE_FRAMEWORK_HEADERS
     page/WebKitNamespace.h
 
     platform/AbortableTaskQueue.h
-    platform/PlatformTouchEvent.h
-    platform/PlatformTouchPoint.h
     platform/StringEntropyHelpers.h
 
     platform/encryptedmedia/CDMUtilities.h
@@ -1265,7 +1330,6 @@ list(APPEND WebCore_PRIVATE_FRAMEWORK_HEADERS
     platform/cocoa/CoreVideoSoftLink.h
     platform/cocoa/LocalCurrentGraphicsContext.h
     platform/cocoa/NSURLUtilities.h
-    platform/cocoa/NetworkExtensionContentFilter.h
     platform/cocoa/ParentalControlsContentFilter.h
     platform/cocoa/ParentalControlsURLFilter.h
     platform/cocoa/ParentalControlsURLFilterParameters.h
@@ -1436,6 +1500,7 @@ list(APPEND WebCore_PRIVATE_FRAMEWORK_HEADERS
     platform/ios/wak/WKUtilities.h
     platform/ios/wak/WKView.h
     platform/ios/wak/WKViewPrivate.h
+    platform/ios/wak/WKWindow.h
     platform/ios/wak/WebCoreThread.h
     platform/ios/wak/WebCoreThreadInternal.h
     platform/ios/wak/WebCoreThreadMessage.h
@@ -1504,6 +1569,7 @@ list(APPEND WebCore_PRIVATE_FRAMEWORK_HEADERS
     accessibility/cocoa/CocoaAccessibilityConstants.h
 )
 
+if (NOT WEBKIT_IOS6_COMPAT_LIB)
 list(APPEND WebCore_IDL_FILES
     Modules/applepay/ApplePayAutomaticReloadPaymentRequest.idl
     Modules/applepay/ApplePayCancelEvent.idl
@@ -1564,6 +1630,7 @@ list(APPEND WebCore_IDL_FILES
     Modules/applepay/paymentrequest/ApplePayPaymentCompleteDetails.idl
     Modules/applepay/paymentrequest/ApplePayRequest.idl
 )
+endif ()
 
 set(FEATURE_DEFINES_OBJECTIVE_C "LANGUAGE_OBJECTIVE_C=1 ${FEATURE_DEFINES_WITH_SPACE_SEPARATOR}")
 set(ADDITIONAL_BINDINGS_DEPENDENCIES
@@ -1635,6 +1702,11 @@ list(APPEND WebCore_PRIVATE_FRAMEWORK_HEADERS
     platform/mac/WebCoreView.h
 )
 
+list(APPEND WebCore_SOURCES
+    platform/graphics/cg/IOSurfacePool.cpp
+    platform/graphics/cocoa/IOSurface.mm
+    platform/graphics/cocoa/IOSurfacePoolCocoa.mm
+)
 
 if (WEBKIT_SDK_IS_MACOS)
 

@@ -26,6 +26,7 @@ set(JavaScriptCore_PRIVATE_INCLUDE_DIRECTORIES
     "${JAVASCRIPTCORE_DIR}/dfg"
     "${JAVASCRIPTCORE_DIR}/disassembler"
     "${JAVASCRIPTCORE_DIR}/disassembler/ARM64"
+    "${JAVASCRIPTCORE_DIR}/disassembler/ARMv7"
     "${JAVASCRIPTCORE_DIR}/disassembler/zydis"
     "${JAVASCRIPTCORE_DIR}/domjit"
     "${JAVASCRIPTCORE_DIR}/ftl"
@@ -314,6 +315,8 @@ list(APPEND JavaScriptCore_HEADERS
 
 if (WTF_CPU_X86_64)
     set(OFFLINE_ASM_BACKEND "X86_64")
+elseif (WTF_CPU_ARM)
+    set(OFFLINE_ASM_BACKEND "ARMv7")
 elseif (WTF_CPU_ARM64)
     if (CMAKE_OSX_ARCHITECTURES STREQUAL "arm64e")
         set(OFFLINE_ASM_BACKEND "ARM64E")
@@ -621,6 +624,9 @@ set(JavaScriptCore_PRIVATE_FRAMEWORK_HEADERS
     API/glib/JSCVirtualMachinePrivate.h
     API/glib/JSCWrapperMap.h
 
+    assembler/ARMv7Assembler.h
+    assembler/ARMv7Registers.h
+    assembler/MacroAssemblerARMv7.h
     assembler/ARM64Assembler.h
     assembler/ARM64EAssembler.h
     assembler/ARM64Registers.h
@@ -995,6 +1001,7 @@ set(JavaScriptCore_PRIVATE_FRAMEWORK_HEADERS
     jit/ScratchRegisterAllocator.h
     jit/Snippet.h
     jit/SnippetParams.h
+    jit/SnippetReg.h
     jit/SnippetSlowPathCalls.h
     jit/SpillRegistersMode.h
     jit/TagRegistersMode.h
@@ -1820,6 +1827,12 @@ add_dependencies(JavaScriptCore_CopyPrivateHeaders Bytecodes JSCBuiltins JSCWebP
 target_include_directories(LowLevelInterpreterLib
     PRIVATE "$<TARGET_PROPERTY:JavaScriptCore,INCLUDE_DIRECTORIES>" "${JavaScriptCore_PRIVATE_FRAMEWORK_HEADERS_DIR}/JavaScriptCore")
 add_dependencies(LowLevelInterpreterLib Bytecodes JSCBuiltins JSCWebPreferenceOptions)
+
+target_compile_options(LowLevelInterpreterLib PRIVATE -fno-lto)
+
+if (WEBKIT_IOS6_SIZE_OPTIMIZED)
+    target_compile_options(JavaScriptCore PRIVATE -Oz)
+endif ()
 if (TARGET WTF_CopyHeaders)
     add_dependencies(LowLevelInterpreterLib WTF_CopyHeaders)
 endif ()

@@ -166,7 +166,9 @@ WEBKIT_OPTION_END()
 # ---------------------------------------------------------------------------
 # Shared Cocoa configuration.
 # ---------------------------------------------------------------------------
-set(SWIFT_REQUIRED ON)
+if (NOT DEFINED SWIFT_REQUIRED)
+    set(SWIFT_REQUIRED ON)
+endif ()
 
 if (WEBKIT_SDK_IS_MACOS AND USE_APPLE_INTERNAL_SDK)
     set(WEBKIT_CODE_SIGN_IDENTITY "Safari Engineering")
@@ -189,7 +191,11 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 set(WebKitTestRunner_DERIVED_SOURCES_DIR "${CMAKE_BINARY_DIR}/DerivedSources/WebKitTestRunner")
 set(TestRunnerShared_DERIVED_SOURCES_DIR "${CMAKE_BINARY_DIR}/DerivedSources/TestRunnerShared")
 
-SET_AND_EXPOSE_TO_BUILD(USE_LIBWEBRTC TRUE)
+if (WTF_CPU_ARM)
+    SET_AND_EXPOSE_TO_BUILD(USE_LIBWEBRTC FALSE)
+else ()
+    SET_AND_EXPOSE_TO_BUILD(USE_LIBWEBRTC TRUE)
+endif ()
 
 if (NOT ENABLE_WEBGPU)
     set(_webgpu_fwd "${CMAKE_BINARY_DIR}/WebGPU-stub/WebGPU")
@@ -207,14 +213,18 @@ else ()
 endif ()
 
 set(ENABLE_WEBKIT_LEGACY ON)
-set(ENABLE_WEBKIT ON)
+if (NOT DEFINED CACHE{ENABLE_WEBKIT})
+    set(ENABLE_WEBKIT ON)
+endif ()
 
 # OBJECT libraries don't produce .swiftmodule files.
 set(PAL_LIBRARY_TYPE STATIC)
 
 set(CMAKE_LINK_DEPENDS_NO_SHARED ON)
 
-set(USE_ANGLE_EGL ON)
+if (NOT DEFINED CACHE{USE_ANGLE_EGL})
+    set(USE_ANGLE_EGL ON)
+endif ()
 
 # FIXME: CMake is not used for Production at this moment. https://bugs.webkit.org/show_bug.cgi?id=322112
 SET_AND_EXPOSE_TO_BUILD(ENGINEERING_BUILD ON)
@@ -223,12 +233,15 @@ function(WEBKIT_ADD_SDK_IMPORTED_LIBRARY _target _library)
     if (NOT TARGET ${_target})
         add_library(${_target} UNKNOWN IMPORTED)
         set_target_properties(${_target} PROPERTIES IMPORTED_LOCATION "${CMAKE_OSX_SYSROOT}/usr/lib/${_library}")
+        if (ARGC GREATER 2)
+            set_target_properties(${_target} PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_OSX_SYSROOT}/${ARGV2}")
+        endif ()
     endif ()
 endfunction()
 
 WEBKIT_ADD_SDK_IMPORTED_LIBRARY(SQLite::SQLite3 libsqlite3.tbd)
-WEBKIT_ADD_SDK_IMPORTED_LIBRARY(LibXml2::LibXml2 libxml2.tbd)
-WEBKIT_ADD_SDK_IMPORTED_LIBRARY(LibXslt::LibXslt libxslt.tbd)
+WEBKIT_ADD_SDK_IMPORTED_LIBRARY(LibXml2::LibXml2 libxml2.tbd usr/include/libxml2)
+WEBKIT_ADD_SDK_IMPORTED_LIBRARY(LibXslt::LibXslt libxslt.tbd usr/include/libxslt)
 WEBKIT_ADD_SDK_IMPORTED_LIBRARY(LibXslt::LibExslt libexslt.tbd)
 WEBKIT_ADD_SDK_IMPORTED_LIBRARY(ZLIB::ZLIB libz.tbd)
 if (NOT TARGET SQLite3::SQLite3)
@@ -242,7 +255,7 @@ find_package(Threads REQUIRED)
 
 # Replace the SDK's availability headers with stubs that defuse availability
 # checks.
-if (NOT USE_APPLE_INTERNAL_SDK)
+if (NOT USE_APPLE_INTERNAL_SDK AND NOT WEBKIT_NO_AVAILABILITY_OVERLAY)
     set(_availability_overlay_dir "${CMAKE_SOURCE_DIR}/WebKitLibraries/AvailabilityOverlay")
     set(_availability_overlay_yaml "${CMAKE_BINARY_DIR}/availability-overlay.yaml")
     file(WRITE "${_availability_overlay_yaml}.tmp"
@@ -360,11 +373,36 @@ add_link_options(
 
 # Linked globally because PAL has Swift sources that get force-loaded into WebCore,
 # and WebCore does not link JavaScriptCore directly on all platforms.
-find_library(SWIFTCORE_LIBRARY swiftCore HINTS ${CMAKE_OSX_SYSROOT}/usr/lib/swift REQUIRED)
-link_libraries(${SWIFTCORE_LIBRARY})
+find_library(SWIFTCORE_LIBRARY swiftCore HINTS ${CMAKE_OSX_SYSROOT}/usr/lib/swift)
+if (NOT SWIFTCORE_LIBRARY)
+    set(SWIFTCORE_LIBRARY "")
+endif ()
+if (SWIFTCORE_LIBRARY)
+    link_libraries(${SWIFTCORE_LIBRARY})
+endif ()
+
+if (WEBKIT_IOS6_COMPAT_LIB)
+    link_libraries(${WEBKIT_IOS6_COMPAT_LIB})
+    execute_process(COMMAND ${CMAKE_C_COMPILER} -print-runtime-dir
+        OUTPUT_VARIABLE WEBKIT_IOS6_RUNTIME_DIR OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    set(WEBKIT_IOS6_BUILTINS "${WEBKIT_IOS6_RUNTIME_DIR}/libclang_rt.ios.a")
+    if (NOT EXISTS "${WEBKIT_IOS6_BUILTINS}")
+        message(FATAL_ERROR "libclang_rt.ios.a not found in ${WEBKIT_IOS6_RUNTIME_DIR}")
+    endif ()
+    add_link_options("${WEBKIT_IOS6_BUILTINS}" "SHELL:-Wl,-U,_objc_msgSend_stret" "SHELL:-Wl,-not_for_dyld_shared_cache")
+endif ()
+
+if (WEBKIT_IOS6_CRYPTO_LIB)
+    SET_AND_EXPOSE_TO_BUILD(USE_OPENSSL ON)
+    link_libraries(${WEBKIT_IOS6_CRYPTO_LIB})
+endif ()
+
+if (WEBKIT_IOS6_LIBCXX_DIR)
+    add_link_options(-nostdlib++ -L${WEBKIT_IOS6_LIBCXX_DIR}/lib -lc++ -lc++abi)
+endif ()
 
 WEBKIT_XCRUN(_libtool -f libtool)
-if (CMAKE_GENERATOR STREQUAL "Ninja")
+if (TRUE)
     set(CMAKE_CXX_ARCHIVE_CREATE "${_libtool} -static -no_warning_for_no_symbols -o <TARGET> <OBJECTS>")
     set(CMAKE_C_ARCHIVE_CREATE "${_libtool} -static -no_warning_for_no_symbols -o <TARGET> <OBJECTS>")
     set(CMAKE_CXX_ARCHIVE_APPEND "${_libtool} -static -no_warning_for_no_symbols -o <TARGET> <TARGET> <OBJECTS>")
@@ -492,8 +530,13 @@ if (WEBKIT_SDK_IS_IOS_FAMILY)
     # too, and its stubs export none of the SPI this build links against.
     if (CMAKE_OSX_SYSROOT)
         add_link_options("-F${CMAKE_BINARY_DIR}")
-        add_link_options("-F${CMAKE_OSX_SYSROOT}/System/Library/Frameworks")
-        add_link_options("-F${CMAKE_OSX_SYSROOT}/System/Library/PrivateFrameworks")
+        foreach (_framework_root IN LISTS CMAKE_FIND_ROOT_PATH CMAKE_OSX_SYSROOT)
+            foreach (_framework_dir Frameworks PrivateFrameworks)
+                if (IS_DIRECTORY "${_framework_root}/System/Library/${_framework_dir}")
+                    add_link_options("-F${_framework_root}/System/Library/${_framework_dir}")
+                endif ()
+            endforeach ()
+        endforeach ()
     endif ()
 endif ()
 
@@ -520,3 +563,14 @@ endif ()
 
 set(MiniBrowser_DERIVED_SOURCES_DIR "${CMAKE_BINARY_DIR}/DerivedSources/MiniBrowser")
 
+if (NOT TARGET OpenGL::GLES)
+    find_library(OPENGLES_FRAMEWORK OpenGLES)
+    if (OPENGLES_FRAMEWORK)
+        add_library(OpenGL::GLES INTERFACE IMPORTED)
+        set_target_properties(OpenGL::GLES PROPERTIES INTERFACE_LINK_LIBRARIES "${OPENGLES_FRAMEWORK}")
+    endif ()
+endif ()
+
+if (WEBKIT_SDK_IS_IOS_FAMILY)
+    include(OptionsIOS6)
+endif ()

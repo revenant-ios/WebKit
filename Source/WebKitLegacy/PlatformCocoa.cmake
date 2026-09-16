@@ -44,13 +44,8 @@ list(APPEND WebKitLegacy_PRIVATE_INCLUDE_DIRECTORIES
 
 list(APPEND WebKitLegacy_UNIFIED_SOURCE_LIST_FILES
     SourcesCocoa.txt
+    SourcesCMakeCocoa.txt
 )
-# FIXME: Test building on iOS and then enable on iOS.
-if (NOT WEBKIT_SDK_IS_IOS_FAMILY)
-    list(APPEND WebKitLegacy_UNIFIED_SOURCE_LIST_FILES
-        SourcesCMakeCocoa.txt
-    )
-endif ()
 WEBKIT_COMPUTE_SOURCES(WebKitLegacy)
 
 list(APPEND WebKitLegacy_SOURCES
@@ -133,6 +128,9 @@ list(APPEND WebKitLegacy_SOURCES
     ios/Misc/WebGeolocationProviderIOS.mm
     ios/Misc/WebNSStringExtrasIOS.m
     ios/Misc/WebUIKitSupport.mm
+
+    mac/Misc/WebNSStringExtrasIOS6.mm
+    mac/WebView/WebLegacyCompatibilityAPI.mm
 
     ios/WebCoreSupport/PopupMenuIOS.mm
     ios/WebCoreSupport/SearchPopupMenuIOS.cpp
@@ -256,8 +254,11 @@ set_target_properties(WebKitLegacy PROPERTIES
     INSTALL_NAME_DIR "${WebKitLegacy_INSTALL_NAME_DIR}"
 )
 
+if (NOT WEBKIT_IOS6_EXPORTS)
+    set(WEBKIT_IOS6_EXPORTS "${WEBKITLEGACY_DIR}/WebKitLegacy-iOS.exp")
+endif ()
 target_link_options(WebKitLegacy PRIVATE
-    -exported_symbols_list ${WEBKITLEGACY_DIR}/WebKitLegacy-iOS.exp
+    -exported_symbols_list ${WEBKIT_IOS6_EXPORTS}
 )
 
 # FIXME: Generate this list dynamically (from `tapi reexport` against the

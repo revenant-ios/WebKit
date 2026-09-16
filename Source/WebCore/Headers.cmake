@@ -989,6 +989,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     bindings/js/ReadableStreamDefaultController.h
     bindings/js/RunJavaScriptParameters.h
     bindings/js/ScriptCachedFrameData.h
+    bindings/js/ScriptBytecodeCache.h
     bindings/js/ScriptController.h
     bindings/js/ScriptWrappable.h
     bindings/js/ScriptWrappableInlines.h
@@ -2118,6 +2119,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
     page/SettingsBase.h
     page/ShadowRealmGlobalScope.h
     page/ShareData.h
+    page/Scheduling.h
     page/SocketProvider.h
     page/SpeechRecognitionProvider.h
     page/SpeechSynthesisClient.h
