@@ -42,7 +42,30 @@ struct YarrJITDefaultRegisters {
 public:
     static constexpr YarrRegisters registersAssignments = YarrRegisters::DefaultRegisters;
 
-#if CPU(ARM64)
+#if CPU(ARM_THUMB2)
+    static constexpr GPRReg input = ARMRegisters::r0;
+    static constexpr GPRReg index = ARMRegisters::r1;
+    static constexpr GPRReg length = ARMRegisters::r2;
+    static constexpr GPRReg output = ARMRegisters::r3;
+
+    static constexpr GPRReg matchingContext = InvalidGPRReg;
+    static constexpr GPRReg freelistRegister = InvalidGPRReg;
+
+    static constexpr GPRReg regT0 = ARMRegisters::r4;
+    static constexpr GPRReg regT1 = ARMRegisters::r5;
+    static constexpr GPRReg regT2 = ARMRegisters::r8;
+    static constexpr GPRReg regT3 = ARMRegisters::r10;
+
+    static constexpr GPRReg remainingMatchCount = InvalidGPRReg;
+    static constexpr GPRReg regUnicodeInputAndTrail = InvalidGPRReg;
+    static constexpr GPRReg unicodeAndSubpatternIdTemp = InvalidGPRReg;
+    static constexpr GPRReg firstCharacterAdditionalReadSize = InvalidGPRReg;
+    static constexpr GPRReg endOfStringAddress = InvalidGPRReg;
+
+    static constexpr GPRReg returnRegister = ARMRegisters::r0;
+    static constexpr GPRReg returnRegister2 = ARMRegisters::r1;
+
+#elif CPU(ARM64)
     // Argument registers
     static constexpr GPRReg input = ARM64Registers::x0;
     static constexpr GPRReg index = ARM64Registers::x1;

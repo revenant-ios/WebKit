@@ -479,7 +479,9 @@ public:
 
         auto linearSearchRanges = [ch](const Vector<CharacterRange>& ranges) {
             for (unsigned i = 0; i < ranges.size(); ++i) {
-                if ((ch >= ranges[i].begin) && (ch <= ranges[i].end))
+                if (ch < ranges[i].begin)
+                    return false;
+                if (ch <= ranges[i].end)
                     return true;
             }
 
