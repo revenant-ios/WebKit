@@ -132,6 +132,10 @@ public:
     FixedVector<JumpReplacement> m_jumpReplacements;
     FixedVector<std::unique_ptr<BoyerMooreHorspoolTable<uint8_t>>> m_stringSearchTable8;
     FixedVector<std::unique_ptr<ConcatKeyAtomStringCache>> m_concatKeyAtomStringCaches;
+
+#if USE(JSVALUE32_64)
+    Bag<double> doubleConstants;
+#endif
     // FIXME: These seem like they should be FixedVectors.
     Bag<HandlerPropertyInlineCache> m_handlerPropertyInlineCaches;
     Bag<RepatchingPropertyInlineCache> m_repatchingPropertyInlineCaches;

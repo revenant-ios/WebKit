@@ -55,7 +55,7 @@ struct AbstractValue {
         : m_type(SpecNone)
         , m_arrayModes(0)
     {
-#if !defined(NDEBUG)
+#if USE(JSVALUE64) && !defined(NDEBUG)
         // The WTF Traits for AbstractValue allow the initialization of values with bzero().
         // We verify the correctness of this assumption here.
         static bool needsDefaultConstructorCheck = true;
@@ -494,7 +494,7 @@ private:
     void filterValueByType();
     void NODELETE filterArrayModesByType();
 
-#if !defined(NDEBUG)
+#if USE(JSVALUE64) && !defined(NDEBUG)
     JS_EXPORT_PRIVATE void ensureCanInitializeWithZeros();
 #endif
     
@@ -505,6 +505,7 @@ private:
 
 } } // namespace JSC::DFG
 
+#if USE(JSVALUE64)
 namespace WTF {
 template <>
 struct VectorTraits<JSC::DFG::AbstractValue> : VectorTraitsBase<false, JSC::DFG::AbstractValue> {
@@ -516,5 +517,6 @@ struct HashTraits<JSC::DFG::AbstractValue> : GenericHashTraits<JSC::DFG::Abstrac
     static constexpr bool emptyValueIsZero = true;
 };
 };
+#endif
 
 #endif // ENABLE(DFG_JIT)

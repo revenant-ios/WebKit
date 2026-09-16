@@ -170,6 +170,9 @@ bool VariableAccessData::couldRepresentInt52()
 
 bool VariableAccessData::couldRepresentInt52Impl()
 {
+    if (!enableInt52())
+        return false;
+    
     // We punt for machine arguments.
     if (operand().isArgument())
         return false;
@@ -214,4 +217,3 @@ FlushFormat VariableAccessData::flushFormat()
 } } // namespace JSC::DFG
 
 #endif // ENABLE(DFG_JIT)
-

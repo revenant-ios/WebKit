@@ -209,7 +209,7 @@ public:
         return ArrayMode(word);
     }
     
-    static ArrayMode fromObserved(ArrayProfile, Array::Action, bool makeSafe);
+    static ArrayMode fromObserved(ArrayProfile*, Array::Action, bool makeSafe);
 
     ArrayMode withType(Array::Type type) const
     {
@@ -246,31 +246,31 @@ public:
         return ArrayMode(type(), arrayClass, speculation(), conversion(), action(), mayBeLargeTypedArray(), mayBeResizableOrGrowableSharedTypedArray());
     }
 
-    static Array::Speculation speculationFromProfile(ArrayProfile profile, bool makeSafe)
+    static Array::Speculation speculationFromProfile(ArrayProfile* profile, bool makeSafe)
     {
         if (makeSafe)
             return Array::OutOfBounds;
-        else if (profile.mayStoreToHole())
+        else if (profile->mayStoreToHole())
             return Array::ToHole;
         else
             return Array::InBounds;
     }
 
-    ArrayMode withSpeculationFromProfile(ArrayProfile profile, bool makeSafe) const
+    ArrayMode withSpeculationFromProfile(ArrayProfile* profile, bool makeSafe) const
     {
         return withSpeculation(speculationFromProfile(profile, makeSafe));
     }
 
-    ArrayMode withProfile(ArrayProfile profile, bool makeSafe) const
+    ArrayMode withProfile(ArrayProfile* profile, bool makeSafe) const
     {
         Array::Class myArrayClass;
         if (isJSArray()) {
-            if (profile.usesOriginalArrayStructures() && benefitsFromOriginalArray()) {
+            if (profile->usesOriginalArrayStructures() && benefitsFromOriginalArray()) {
                 switch (type()) {
                 case Array::Int32:
                 case Array::Double:
                 case Array::Contiguous: {
-                    ArrayModes arrayModes = profile.observedArrayModes();
+                    ArrayModes arrayModes = profile->observedArrayModes();
                     if (hasSeenCopyOnWriteArray(arrayModes) && !hasSeenWritableArray(arrayModes))
                         myArrayClass = Array::OriginalCopyOnWriteArray;
                     else if (!hasSeenCopyOnWriteArray(arrayModes) && hasSeenWritableArray(arrayModes))
@@ -295,7 +295,9 @@ public:
 
         Array::Speculation speculation = speculationFromProfile(profile, makeSafe);
 
-        return withArrayClassAndSpeculation(myArrayClass, speculation, profile.mayBeLargeTypedArray(), profile.mayBeResizableOrGrowableSharedTypedArray());
+        bool mayBeLargeTypedArray = profile->mayBeLargeTypedArray();
+        bool mayBeResizableOrGrowableSharedTypedArray = profile->mayBeResizableOrGrowableSharedTypedArray();
+        return withArrayClassAndSpeculation(myArrayClass, speculation, mayBeLargeTypedArray, mayBeResizableOrGrowableSharedTypedArray);
     }
     
     static constexpr SpeculatedType unusedIndexSpeculatedType = SpecInt32Only;

@@ -75,6 +75,12 @@ union VariableRepresentation {
 
     MacroAssembler::RegisterID gpr;
     MacroAssembler::FPRegisterID fpr;
+#if USE(JSVALUE32_64)
+    struct {
+        MacroAssembler::RegisterID tagGPR;
+        MacroAssembler::RegisterID payloadGPR;
+    } pair;
+#endif
     Operand operand;
 };
 
@@ -96,30 +102,61 @@ public:
     {
         ASSERT(kind == BirthToFill || kind == Fill);
         ASSERT(dataFormat != DataFormatDouble);
+#if USE(JSVALUE32_64)
+        ASSERT(!(dataFormat & DataFormatJS));
+#endif
         VariableEvent event;
+        WhichType which;
+        which.id = id.bits();
+        VariableRepresentation representation;
+        representation.gpr = gpr;
         event.m_kind = kind;
         event.m_dataFormat = dataFormat;
-        event.m_which.id = id.bits();
-        event.m_representation.gpr = gpr;
+        event.m_which = WTF::move(which);
+        event.m_representation = WTF::move(representation);
         return event;
     }
-
+    
+#if USE(JSVALUE32_64)
+    static VariableEvent fillPair(VariableEventKind kind, MinifiedID id, MacroAssembler::RegisterID tagGPR, MacroAssembler::RegisterID payloadGPR)
+    {
+        ASSERT(kind == BirthToFill || kind == Fill);
+        VariableEvent event;
+        WhichType which;
+        which.id = id.bits();
+        VariableRepresentation representation;
+        representation.pair.tagGPR = tagGPR;
+        representation.pair.payloadGPR = payloadGPR;
+        event.m_kind = kind;
+        event.m_dataFormat = DataFormatJS;
+        event.m_which = WTF::move(which);
+        event.m_representation = WTF::move(representation);
+        return event;
+    }
+#endif
+    
     static VariableEvent fillFPR(VariableEventKind kind, MinifiedID id, MacroAssembler::FPRegisterID fpr)
     {
         ASSERT(kind == BirthToFill || kind == Fill);
         VariableEvent event;
+        WhichType which;
+        which.id = id.bits();
+        VariableRepresentation representation;
+        representation.fpr = fpr;
         event.m_kind = kind;
         event.m_dataFormat = DataFormatDouble;
-        event.m_which.id = id.bits();
-        event.m_representation.fpr = fpr;
+        event.m_which = WTF::move(which);
+        event.m_representation = WTF::move(representation);
         return event;
     }
     
     static VariableEvent birth(MinifiedID id)
     {
         VariableEvent event;
+        WhichType which;
+        which.id = id.bits();
         event.m_kind = Birth;
-        event.m_which.id = id.bits();
+        event.m_which = WTF::move(which);
         return event;
     }
     
@@ -127,18 +164,24 @@ public:
     {
         ASSERT(kind == BirthToSpill || kind == Spill);
         VariableEvent event;
+        WhichType which;
+        which.id = id.bits();
+        VariableRepresentation representation;
+        representation.operand = virtualRegister;
         event.m_kind = kind;
         event.m_dataFormat = format;
-        event.m_which.id = id.bits();
-        event.m_representation.operand = virtualRegister;
+        event.m_which = WTF::move(which);
+        event.m_representation = WTF::move(representation);
         return event;
     }
     
     static VariableEvent death(MinifiedID id)
     {
         VariableEvent event;
+        WhichType which;
+        which.id = id.bits();
         event.m_kind = Death;
-        event.m_which.id = id.bits();
+        event.m_which = WTF::move(which);
         return event;
     }
     
@@ -146,19 +189,27 @@ public:
         Operand bytecodeOperand, VirtualRegister machineReg, DataFormat format)
     {
         VariableEvent event;
+        WhichType which;
+        which.virtualReg = machineReg.offset();
+        VariableRepresentation representation;
+        representation.operand = bytecodeOperand;
         event.m_kind = SetLocalEvent;
         event.m_dataFormat = format;
-        event.m_which.virtualReg = machineReg.offset();
-        event.m_representation.operand = bytecodeOperand;
+        event.m_which = WTF::move(which);
+        event.m_representation = WTF::move(representation);
         return event;
     }
     
     static VariableEvent movHint(MinifiedID id, Operand bytecodeReg)
     {
         VariableEvent event;
+        WhichType which;
+        which.id = id.bits();
+        VariableRepresentation representation;
+        representation.operand = bytecodeReg;
         event.m_kind = MovHintEvent;
-        event.m_which.id = id.bits();
-        event.m_representation.operand = bytecodeReg;
+        event.m_which = WTF::move(which);
+        event.m_representation = WTF::move(representation);
         return event;
     }
     
@@ -172,7 +223,7 @@ public:
         ASSERT(
             m_kind == BirthToFill || m_kind == Fill || m_kind == BirthToSpill || m_kind == Spill
             || m_kind == Death || m_kind == MovHintEvent || m_kind == Birth);
-        return MinifiedID::fromBits(m_which.id);
+        return MinifiedID::fromBits(m_which.get().id);
     }
     
     DataFormat dataFormat() const
@@ -188,35 +239,53 @@ public:
         ASSERT(m_kind == BirthToFill || m_kind == Fill);
         ASSERT(m_dataFormat);
         ASSERT(m_dataFormat != DataFormatDouble);
-        return m_representation.gpr;
+#if USE(JSVALUE32_64)
+        ASSERT(!(m_dataFormat & DataFormatJS));
+#endif
+        return m_representation.get().gpr;
     }
-
+    
+#if USE(JSVALUE32_64)
+    MacroAssembler::RegisterID tagGPR() const
+    {
+        ASSERT(m_kind == BirthToFill || m_kind == Fill);
+        ASSERT(m_dataFormat & DataFormatJS);
+        return m_representation.get().pair.tagGPR;
+    }
+    MacroAssembler::RegisterID payloadGPR() const
+    {
+        ASSERT(m_kind == BirthToFill || m_kind == Fill);
+        ASSERT(m_dataFormat & DataFormatJS);
+        return m_representation.get().pair.payloadGPR;
+    }
+#endif
+    
     MacroAssembler::FPRegisterID fpr() const
     {
         ASSERT(m_kind == BirthToFill || m_kind == Fill);
         ASSERT(m_dataFormat == DataFormatDouble);
-        return m_representation.fpr;
+        return m_representation.get().fpr;
     }
     
     VirtualRegister spillRegister() const
     {
         ASSERT(m_kind == BirthToSpill || m_kind == Spill);
-        return m_representation.operand.virtualRegister();
+        return m_representation.get().operand.virtualRegister();
     }
 
     Operand operand() const
     {
         ASSERT(m_kind == SetLocalEvent || m_kind == MovHintEvent);
-        return m_representation.operand;
+        return m_representation.get().operand;
     }
     
     VirtualRegister machineRegister() const
     {
         ASSERT(m_kind == SetLocalEvent);
-        return VirtualRegister(m_which.virtualReg);
+        return VirtualRegister(m_which.get().virtualReg);
     }
     
-    VariableRepresentation variableRepresentation() const { return m_representation; }
+    VariableRepresentation variableRepresentation() const { return m_representation.get(); }
     
     void dump(PrintStream&) const;
     
@@ -228,7 +297,7 @@ private:
         int virtualReg;
         unsigned id;
     };
-    WhichType m_which { };
+    Packed<WhichType> m_which;
     
     // For BirthToFill, Fill:
     //   - The GPR or FPR.
@@ -238,7 +307,7 @@ private:
     //   - The bytecode operand.
     // For Death:
     //   - Unused.
-    VariableRepresentation m_representation;
+    Packed<VariableRepresentation> m_representation;
     
     VariableEventKind m_kind;
     DataFormat m_dataFormat { DataFormatNone };

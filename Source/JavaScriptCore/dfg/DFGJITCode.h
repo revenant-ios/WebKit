@@ -52,11 +52,6 @@ namespace DFG {
 class JITCode;
 class JITCompiler;
 
-struct UnlinkedPropertyInlineCache : JSC::UnlinkedPropertyInlineCache {
-    CodeOrigin codeOrigin;
-    CallSiteIndex callSiteIndex;
-};
-
 struct UnlinkedCallLinkInfo : JSC::UnlinkedCallLinkInfo {
     void setUpCall(CallLinkInfo::CallType callType)
     {

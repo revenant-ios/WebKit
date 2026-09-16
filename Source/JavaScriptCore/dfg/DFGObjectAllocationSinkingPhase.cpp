@@ -1598,28 +1598,6 @@ escapeChildren:
             }
         };
 
-        auto shouldDemote = [] (Node* candidate, Node* where) {
-            InlineCallFrame* inlineCallFrame = candidate->origin.semantic.inlineCallFrame();
-            if (!inlineCallFrame)
-                return false;
-            if (!inlineCallFrame->isClosureCall && !inlineCallFrame->isVarargs())
-                return false;
-            return inlineCallFrame != where->origin.semantic.inlineCallFrame();
-        };
-
-        // Closure rule #2: for each candidate, promote every `dependencies` entry
-        // (i.e. every allocation it was put into).
-        Vector<Node*> worklist;
-        worklist.appendRange(m_sinkCandidates.begin(), m_sinkCandidates.end());
-
-        while (!worklist.isEmpty()) {
-            for (Node* identifier : dependencies.get(worklist.takeLast())) {
-                if (m_sinkCandidates.add(identifier).isNewEntry)
-                    worklist.append(identifier);
-            }
-        }
-
-        bool hasDemotedAnyCandidate = false;
         if (m_sinkCandidates.size()) {
             // If we're moving an allocation to `where` in the program, we need to ensure
             // we can still walk the stack at that point in the program for the
@@ -1630,36 +1608,28 @@ escapeChildren:
             // We could be more precise here and do an analysis of stack writes. However,
             // this scenario is so rare that we just take the conservative-and-straight-forward
             // approach of checking that we're in the same InlineCallFrame.
+
             forEachEscapee([&] (UncheckedKeyHashMap<Node*, Allocation>& escapees, Node* where) {
                 for (Node* allocation : escapees.keys()) {
-                    if (shouldDemote(allocation, where)) {
+                    InlineCallFrame* inlineCallFrame = allocation->origin.semantic.inlineCallFrame();
+                    if (!inlineCallFrame)
+                        continue;
+                    if ((inlineCallFrame->isClosureCall || inlineCallFrame->isVarargs()) && inlineCallFrame != where->origin.semantic.inlineCallFrame()) {
                         dataLogLnIf(Options::verboseObjectAllocationSinking(), "Removing candidate because it escapes from a frame that has a closure: ", allocation);
                         m_sinkCandidates.remove(allocation);
-                        hasDemotedAnyCandidate = true;
                     }
                 }
             });
         }
 
-        // Closure rule #1: demote any candidate that was put into a demoted allocation
-        // (i.e. one removed by the InlineCallFrame check above). Iterate to fixpoint;
-        // rule #2's fixpoint is preserved through this loop and doesn't need re-running.
-        if (hasDemotedAnyCandidate) [[unlikely]] {
-            Vector<Node*> toRemove;
-            do {
-                toRemove.shrink(0);
-                for (Node* candidate : m_sinkCandidates) {
-                    for (Node* parent : dependencies.get(candidate)) {
-                        if (!m_sinkCandidates.contains(parent)) {
-                            dataLogLnIf(Options::verboseObjectAllocationSinking(), "Removing candidate ", candidate, " because parent ", parent, " was a demoted candidate");
-                            toRemove.append(candidate);
-                            break;
-                        }
-                    }
-                }
-                for (Node* candidate : toRemove)
-                    m_sinkCandidates.remove(candidate);
-            } while (!toRemove.isEmpty());
+        Vector<Node*> worklist;
+        worklist.appendRange(m_sinkCandidates.begin(), m_sinkCandidates.end());
+
+        while (!worklist.isEmpty()) {
+            for (Node* identifier : dependencies.get(worklist.takeLast())) {
+                if (m_sinkCandidates.add(identifier).isNewEntry)
+                    worklist.append(identifier);
+            }
         }
 
         if (m_sinkCandidates.isEmpty())
@@ -1669,10 +1639,6 @@ escapeChildren:
 
         // Create the materialization nodes.
         forEachEscapee([&] (UncheckedKeyHashMap<Node*, Allocation>& escapees, Node* where) {
-#if ASSERT_ENABLED
-            for (Node* allocation : escapees.keys())
-                ASSERT(!shouldDemote(allocation, where));
-#endif
             placeMaterializations(WTF::move(escapees), where);
         });
 

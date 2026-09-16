@@ -238,6 +238,11 @@ private:
         Node* node = nodeRef;
         LoopData& data = m_data[loop->index()];
 
+        if (node->op() == ExtractFromTuple) {
+            dataLogLnIf(verbose, "    Not hoisting ", node, " because its children are tuples.");
+            return false;
+        }
+
         if (!data.preHeader) {
             dataLogLnIf(verbose, "    Not hoisting ", node, " because the pre-header is invalid.");
             return false;
@@ -463,4 +468,3 @@ bool performLICM(Graph& graph)
 } } // namespace JSC::DFG
 
 #endif // ENABLE(DFG_JIT)
-
