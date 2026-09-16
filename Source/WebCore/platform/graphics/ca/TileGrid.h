@@ -120,8 +120,10 @@ public:
     };
 
 private:
-    void setTileNeedsDisplayInRect(const TileIndex&, TileInfo&, const IntRect& repaintRectInTileCoords, const IntRect& coverageRectInTileCoords);
+    void setTileNeedsDisplayInRect(const TileIndex&, TileInfo&, const IntRect& repaintRectInTileCoords, const IntRect& coverageRectInTileCoords, const IntRect& gridBounds);
 
+    IntRect gridBoundsInTileCoords() const;
+    IntRect rectForTileIndex(const TileIndex&, const IntRect& gridBounds) const;
     IntRect rectForTileIndex(const TileIndex&) const;
     bool getTileIndexRangeForRect(const IntRect&, TileIndex& topLeft, TileIndex& bottomRight) const;
 

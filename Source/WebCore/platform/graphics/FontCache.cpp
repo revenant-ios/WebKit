@@ -40,6 +40,7 @@
 #include "ThreadGlobalData.h"
 #include "WebKitFontFamilyNames.h"
 #include "WorkerOrWorkletThread.h"
+#include <cstdlib>
 #include <wtf/Function.h>
 #include <wtf/HashMap.h>
 #include <wtf/MemoryPressureHandler.h>
@@ -230,7 +231,32 @@ FontPlatformData* FontCache::cachedFontPlatformData(const FontDescription& fontD
     return it->value.get();
 }
 
-#if PLATFORM(IOS_FAMILY)
+#if defined(WEBKIT_IOS6)
+static unsigned fontCachePurgeLimitFromEnvironment(const char* name, unsigned fallback)
+{
+    const char* value = std::getenv(name);
+    if (!value || !*value)
+        return fallback;
+    char* end = nullptr;
+    unsigned long parsed = std::strtoul(value, &end, 10);
+    if (end == value)
+        return fallback;
+    return static_cast<unsigned>(parsed);
+}
+
+static unsigned fontCachePurgeMaxInactiveFontData()
+{
+    static const unsigned value = fontCachePurgeLimitFromEnvironment("WEBKIT_IOS6_MAX_INACTIVE_FONT_DATA", 40);
+    return value;
+}
+
+static unsigned fontCachePurgeTargetInactiveFontData()
+{
+    static const unsigned value = fontCachePurgeLimitFromEnvironment("WEBKIT_IOS6_TARGET_INACTIVE_FONT_DATA", 24);
+    return value;
+}
+
+#elif PLATFORM(IOS_FAMILY)
 const unsigned cMaxInactiveFontData = 120;
 const unsigned cTargetInactiveFontData = 100;
 #else
@@ -238,8 +264,22 @@ const unsigned cMaxInactiveFontData = 225;
 const unsigned cTargetInactiveFontData = 200;
 #endif
 
+#if defined(WEBKIT_IOS6)
+static unsigned fontCachePurgeMaxUnderMemoryPressureInactiveFontData()
+{
+    static const unsigned value = fontCachePurgeLimitFromEnvironment("WEBKIT_IOS6_MAX_INACTIVE_FONT_DATA_UNDER_PRESSURE", 16);
+    return value;
+}
+
+static unsigned fontCachePurgeTargetUnderMemoryPressureInactiveFontData()
+{
+    static const unsigned value = fontCachePurgeLimitFromEnvironment("WEBKIT_IOS6_TARGET_INACTIVE_FONT_DATA_UNDER_PRESSURE", 8);
+    return value;
+}
+#else
 const unsigned cMaxUnderMemoryPressureInactiveFontData = 50;
 const unsigned cTargetUnderMemoryPressureInactiveFontData = 30;
+#endif
 
 RefPtr<Font> FontCache::fontForFamily(const FontDescription& fontDescription, const String& family, const FontCreationContext& fontCreationContext, OptionSet<FontLookupOptions> options)
 {
@@ -270,7 +310,11 @@ Ref<Font> FontCache::fontForPlatformData(const FontPlatformData& platformData)
 void FontCache::purgeInactiveFontDataIfNeeded()
 {
     bool underMemoryPressure = MemoryPressureHandler::singleton().isUnderMemoryPressure();
+#if defined(WEBKIT_IOS6)
+    unsigned inactiveFontDataLimit = underMemoryPressure ? fontCachePurgeMaxUnderMemoryPressureInactiveFontData() : fontCachePurgeMaxInactiveFontData();
+#else
     unsigned inactiveFontDataLimit = underMemoryPressure ? cMaxUnderMemoryPressureInactiveFontData : cMaxInactiveFontData;
+#endif
 
     LOG(Fonts, "FontCache::purgeInactiveFontDataIfNeeded() - underMemoryPressure %d, inactiveFontDataLimit %u", underMemoryPressure, inactiveFontDataLimit);
 
@@ -280,7 +324,11 @@ void FontCache::purgeInactiveFontDataIfNeeded()
     if (inactiveCount <= inactiveFontDataLimit)
         return;
 
+#if defined(WEBKIT_IOS6)
+    unsigned targetFontDataLimit = underMemoryPressure ? fontCachePurgeTargetUnderMemoryPressureInactiveFontData() : fontCachePurgeTargetInactiveFontData();
+#else
     unsigned targetFontDataLimit = underMemoryPressure ? cTargetUnderMemoryPressureInactiveFontData : cTargetInactiveFontData;
+#endif
     purgeInactiveFontData(inactiveCount - targetFontDataLimit);
 }
 

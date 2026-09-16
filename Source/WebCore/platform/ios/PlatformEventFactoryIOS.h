@@ -38,6 +38,8 @@
 #pragma clang diagnostic ignored "-Wnon-modular-include-in-module"
 #include <WebKitAdditions/PlatformTouchEventIOS.h>
 #pragma clang diagnostic pop
+#elif ENABLE(TOUCH_EVENTS) || ENABLE(IOS_TOUCH_EVENTS)
+#include <WebCore/PlatformTouchEvent.h>
 #endif
 
 OBJC_CLASS WebEvent;

@@ -28,6 +28,7 @@
 #include <WebCore/GlyphPage.h>
 #include <WebCore/TextMeasurementCache.h>
 #include <WebCore/TextRun.h>
+#include <array>
 #include <wtf/CurrentThread.h>
 #include <wtf/EnumeratedArray.h>
 #include <wtf/Forward.h>
@@ -80,7 +81,11 @@ namespace ShapedTextCacheDefaults {
 static constexpr int initialInterval = -3; // Cache immediately, no countdown
 static constexpr int minInterval = -3; // After a hit, cache the next 3 attempts
 static constexpr int maxInterval = -3; // Never ramp up sampling, stay aggressive
+#if defined(WEBKIT_IOS6)
+static constexpr unsigned maxSize = 500;
+#else
 static constexpr unsigned maxSize = 3000; // Shaped text entries are large due to GlyphBuffer
+#endif
 static constexpr unsigned maxTextLength = 128; // Larger than default to cache longer canvas text
 }
 
@@ -184,6 +189,8 @@ private:
 
         GlyphData glyphDataForCharacter(char32_t);
 
+        bool isKnownMissing(char32_t) const;
+
         void NODELETE setSingleFontPage(RefPtr<GlyphPage>&&);
         void setGlyphDataForCharacter(char32_t, GlyphData);
 
@@ -196,7 +203,15 @@ private:
         std::unique_ptr<MixedFontGlyphPage> m_mixedFont;
     };
 
+    static constexpr unsigned directMappedPageCount = 256 / GlyphPage::size;
+
+    struct DirectMappedPages {
+        std::array<GlyphPageCacheEntry, directMappedPageCount> pages;
+        uint16_t filled { 0 };
+    };
+
     EnumeratedArray<ResolvedEmojiPolicy, HashMap<unsigned, GlyphPageCacheEntry, IntHash<unsigned>, WTF::UnsignedWithZeroKeyHashTraits<unsigned>>, ResolvedEmojiPolicy::RequireEmoji> m_cachedPages;
+    EnumeratedArray<ResolvedEmojiPolicy, DirectMappedPages, ResolvedEmojiPolicy::RequireEmoji> m_directMappedPages;
 
     HashSet<Ref<Font>> m_systemFallbackFontSet;
 

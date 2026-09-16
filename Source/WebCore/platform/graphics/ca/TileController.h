@@ -150,6 +150,8 @@ public:
     void willRevalidateTiles(TileGrid&, TileRevalidationType);
     void didRevalidateTiles(TileGrid&, TileRevalidationType, const HashSet<TileIndex>& tilesNeedingDisplay);
 
+    bool hasClient() const { return !!m_client.get(); }
+
     bool shouldAggressivelyRetainTiles() const;
     bool shouldTemporarilyRetainTileCohorts() const;
 
@@ -297,4 +299,3 @@ private:
 };
 
 } // namespace WebCore
-

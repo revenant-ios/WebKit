@@ -79,6 +79,12 @@ public:
     {
     }
 
+    WebThreadBlock(WebThreadBlock&& other)
+        : m_block(std::exchange(other.m_block, nullptr))
+        , m_state(std::exchange(other.m_state, nullptr))
+    {
+    }
+
     WebThreadBlock& operator=(const WebThreadBlock& other)
     {
         void (^oldBlock)() = m_block;
@@ -130,12 +136,20 @@ static void HandleRunSource(void *info)
     WebThreadRunQueue queueCopy;
     {
         Locker locker { runQueueMutex };
-        queueCopy = *runQueue;
+        queueCopy = WTF::move(*runQueue);
         runQueue->clear();
     }
 
-    for (const auto& block : queueCopy)
+    for (const auto& block : queueCopy) {
         block();
+#if defined(WEBKIT_IOS6)
+        static int yieldBetweenJobs = -1;
+        if (yieldBetweenJobs < 0)
+            yieldBetweenJobs = access("/tmp/native-no-yield", F_OK) != 0 ? 1 : 0;
+        if (yieldBetweenJobs)
+            WebThreadYieldIfAsked();
+#endif
+    }
 }
 
 static void _WebThreadRun(void (^block)(void), bool synchronous)

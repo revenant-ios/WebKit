@@ -62,6 +62,7 @@ void ThreadTimers::setSharedTimer(SharedTimer* sharedTimer)
         sharedTimer->stop();
         m_pendingSharedTimerFireTime = MonotonicTime { };
     }
+    m_sharedTimerIsStopped = true;
     
     m_sharedTimer = sharedTimer;
     
@@ -83,10 +84,15 @@ void ThreadTimers::updateSharedTimer()
     ASSERT(m_timerHeap.isEmpty() || m_timerHeap.first()->hasTimer());
 
     if (m_firingTimers || m_timerHeap.isEmpty()) {
+        if (!m_pendingSharedTimerFireTime && m_sharedTimerIsStopped)
+            return;
         m_pendingSharedTimerFireTime = MonotonicTime { };
+        m_sharedTimerIsStopped = true;
         protect(m_sharedTimer)->stop();
     } else {
         MonotonicTime nextFireTime = m_timerHeap.first()->time;
+        if (m_pendingSharedTimerFireTime == nextFireTime && !m_sharedTimerIsStopped)
+            return;
         MonotonicTime currentMonotonicTime = MonotonicTime::now();
         if (m_pendingSharedTimerFireTime) {
             // No need to restart the timer if both the pending fire time and the new fire time are in the past.
@@ -94,6 +100,7 @@ void ThreadTimers::updateSharedTimer()
                 return;
         }
         m_pendingSharedTimerFireTime = nextFireTime;
+        m_sharedTimerIsStopped = false;
         protect(m_sharedTimer)->setFireInterval(std::max(nextFireTime - currentMonotonicTime, 0_s));
     }
 }
@@ -155,6 +162,7 @@ void ThreadTimers::fireTimersInNestedEventLoop()
     if (CheckedPtr sharedTimer = m_sharedTimer) {
         sharedTimer->invalidate();
         m_pendingSharedTimerFireTime = MonotonicTime { };
+        m_sharedTimerIsStopped = true;
     }
 
     updateSharedTimer();
@@ -168,4 +176,3 @@ void ThreadTimers::breakFireLoopForRenderingUpdate()
 }
 
 } // namespace WebCore
-

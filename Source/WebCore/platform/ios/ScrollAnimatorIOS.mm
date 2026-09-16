@@ -34,8 +34,10 @@
 #import "ScrollingEffectsController.h"
 #import <wtf/TZoneMallocInlines.h>
 
-#if ENABLE(TOUCH_EVENTS)
+#if ENABLE(TOUCH_EVENTS) && PLATFORM(IOS_FAMILY) && USE(APPLE_INTERNAL_SDK)
 #import "PlatformTouchEventIOS.h"
+#elif ENABLE(TOUCH_EVENTS)
+#import <WebCore/PlatformTouchEvent.h>
 #endif
 
 namespace WebCore {
@@ -57,8 +59,8 @@ ScrollAnimatorIOS::~ScrollAnimatorIOS() = default;
 #if ENABLE(TOUCH_EVENTS)
 bool ScrollAnimatorIOS::handleTouchEvent(const PlatformTouchEvent& touchEvent)
 {
-    if (touchEvent.type() == PlatformEvent::Type::TouchStart && touchEvent.touchCount() == 1) {
-        m_firstTouchPoint = IntPoint(touchEvent.touchLocationInRootViewAtIndex(0));
+    if (touchEvent.type() == PlatformEvent::Type::TouchStart && touchEvent.touchPoints().size() == 1) {
+        m_firstTouchPoint = IntPoint(touchEvent.touchPoints()[0].pos());
         m_lastTouchPoint = m_firstTouchPoint;
         m_inTouchSequence = true;
         m_committedToScrollAxis = false;
@@ -81,7 +83,7 @@ bool ScrollAnimatorIOS::handleTouchEvent(const PlatformTouchEvent& touchEvent)
 
     // If a second touch appears, assume that the user is trying to zoom, and bail on the scrolling sequence.
     // FIXME: if that second touch is inside the scrollable area, should we keep scrolling?
-    if (touchEvent.touchCount() != 1) {
+    if (touchEvent.touchPoints().size() != 1) {
         m_inTouchSequence = false;
         m_scrollableAreaForTouchSequence = 0;
         if (m_startedScroll)
@@ -89,7 +91,7 @@ bool ScrollAnimatorIOS::handleTouchEvent(const PlatformTouchEvent& touchEvent)
         return false;
     }
     
-    IntPoint currentPoint = IntPoint(touchEvent.touchLocationInRootViewAtIndex(0));
+    IntPoint currentPoint = IntPoint(touchEvent.touchPoints()[0].pos());
 
     IntSize touchDelta = m_lastTouchPoint - currentPoint;
     m_lastTouchPoint = currentPoint;

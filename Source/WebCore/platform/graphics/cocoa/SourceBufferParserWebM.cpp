@@ -1202,11 +1202,10 @@ void WebMParser::VideoTrackData::processPendingMediaSamples(const MediaTime& pre
     if (!m_pendingMediaSamples.size())
         return;
     auto& lastSample = m_pendingMediaSamples.last();
-    // The queued sample may come from an earlier cluster, which need not precede this one in time;
-    // a frame starting before it can't close it, so leave it queued, as is done for frames sharing
-    // a presentation time.
-    if (presentationTime < lastSample.presentationTime)
+    if (presentationTime < lastSample.presentationTime) {
+        lastSample.duration = MediaTime::zeroTime();
         return;
+    }
     lastSample.duration = presentationTime - lastSample.presentationTime;
     if (presentationTime == lastSample.presentationTime)
         return;

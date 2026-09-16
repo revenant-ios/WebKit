@@ -29,6 +29,7 @@
 #include "FontCacheCoreText.h"
 #include "FontCascadeDescription.h"
 #include <pal/spi/cf/CoreTextSPI.h>
+#include <wtf/text/StringHash.h>
 
 namespace WebCore {
 
@@ -50,10 +51,23 @@ void FontDatabase::InstalledFontFamily::expand(const InstalledFont& installedFon
     capabilities.expand(installedFont.capabilities);
 }
 
+struct FoldedFamilyNameTranslator {
+    static unsigned hash(const String& familyName) { return ASCIICaseInsensitiveHash::hash(familyName); }
+    static bool equal(const String& foldedKey, const String& familyName) { return equalIgnoringASCIICase(foldedKey, familyName); }
+};
+
 const FontDatabase::InstalledFontFamily& FontDatabase::collectionForFamily(const String& familyName)
 {
+    bool canMatchWithoutFolding = !familyName.isEmpty() && familyName[0] != '.';
+    if (canMatchWithoutFolding) {
+        Locker locker { m_familyNameToFontDescriptorsLock };
+        auto it = m_familyNameToFontDescriptors.find<FoldedFamilyNameTranslator>(familyName);
+        if (it != m_familyNameToFontDescriptors.end())
+            return *it->value;
+    }
+
     auto folded = FontCascadeDescription::foldedFamilyName(familyName);
-    {
+    if (!canMatchWithoutFolding) {
         Locker locker { m_familyNameToFontDescriptorsLock };
         auto it = m_familyNameToFontDescriptors.find(folded);
         if (it != m_familyNameToFontDescriptors.end())

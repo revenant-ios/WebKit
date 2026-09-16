@@ -129,6 +129,11 @@ public:
     enum class DrawingFlags { None, Snapshotting };
     void drawLayer(LegacyTileLayer *, CGContextRef, DrawingFlags);
     void prepareToDraw();
+#if defined(WEBKIT_IOS6)
+    static bool mainThreadShouldWaitForEngine();
+    WEBCORE_EXPORT static bool mainThreadMustWaitForEngine();
+    static double& lastPreparedToDraw();
+#endif
     void finishedCreatingTiles(bool didCreateTiles, bool createMore);
     FloatRect visibleRectInLayer(CALayer *) const;
     CALayer* hostLayer() const;
@@ -167,7 +172,7 @@ private:
     void tileCreationTimerFired();
 
     void drawReplacementImage(LegacyTileLayer *, CGContextRef, CGImageRef);
-    void drawWindowContent(LegacyTileLayer *, CGContextRef, CGRect dirtyRect, DrawingFlags);
+    void drawWindowContent(LegacyTileLayer *, CGContextRef, CGRect dirtyRect, DrawingFlags, CGRect layerFrame);
 
     WAKWindow *m_window { nullptr };
 
@@ -178,7 +183,7 @@ private:
 
     std::optional<FloatRect> m_overrideVisibleRect;
 
-    IntSize m_tileSize { 512, 512 };
+    IntSize m_tileSize { 320, 320 };
     
     TilingMode m_tilingMode { Normal };
     TilingDirection m_tilingDirection { TilingDirectionDown };

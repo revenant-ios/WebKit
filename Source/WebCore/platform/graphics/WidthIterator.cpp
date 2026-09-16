@@ -88,10 +88,18 @@ inline auto WidthIterator::applyFontTransforms(GlyphBuffer& glyphBuffer, unsigne
     if (lastGlyphCount >= glyphBufferSize)
         return { 0, makeGlyphBufferAdvance() };
 
+#if defined(WEBKIT_IOS6)
+    const bool measureWidthChange = !charactersTreatedAsSpace.isEmpty();
+#else
+    constexpr bool measureWidthChange = true;
+#endif
+
     auto advances = glyphBuffer.advances();
     float beforeWidth = 0;
-    for (unsigned i = lastGlyphCount; i < glyphBufferSize; ++i)
-        beforeWidth += width(advances[i]);
+    if (measureWidthChange) {
+        for (unsigned i = lastGlyphCount; i < glyphBufferSize; ++i)
+            beforeWidth += width(advances[i]);
+    }
 
     auto initialAdvance = font.applyTransforms(glyphBuffer, lastGlyphCount, m_currentCharacterIndex, m_enableKerning, m_requiresShaping, m_fontCascade->fontDescription().usedLocale(), m_run->text(), direction());
 
@@ -99,26 +107,28 @@ inline auto WidthIterator::applyFontTransforms(GlyphBuffer& glyphBuffer, unsigne
     advances = glyphBuffer.advances();
 
     auto origins = glyphBuffer.origins();
+    bool hasCharactersTreatedAsSpace = !charactersTreatedAsSpace.isEmpty();
+    float afterWidth = 0;
     for (unsigned i = lastGlyphCount; i < glyphBufferSize; ++i) {
         setHeight(advances[i], -height(advances[i]));
         setY(origins[i], -y(origins[i]));
-    }
 
-    for (unsigned i = lastGlyphCount; i < glyphBufferSize; ++i) {
-        auto characterIndex = glyphBuffer.uncheckedStringOffsetAt(i);
-        auto iterator = std::lower_bound(charactersTreatedAsSpace.begin(), charactersTreatedAsSpace.end(), characterIndex, [](const OriginalAdvancesForCharacterTreatedAsSpace& l, GlyphBufferStringOffset r) -> bool {
-            return l.stringOffset < r;
-        });
-        if (iterator == charactersTreatedAsSpace.end() || iterator->stringOffset != characterIndex)
-            continue;
-        auto& originalAdvances = *iterator;
-        setWidth(glyphBuffer.advanceAt(i), originalAdvances.advance);
+        if (hasCharactersTreatedAsSpace) {
+            auto characterIndex = glyphBuffer.uncheckedStringOffsetAt(i);
+            auto iterator = std::lower_bound(charactersTreatedAsSpace.begin(), charactersTreatedAsSpace.end(), characterIndex, [](const OriginalAdvancesForCharacterTreatedAsSpace& l, GlyphBufferStringOffset r) -> bool {
+                return l.stringOffset < r;
+            });
+            if (iterator != charactersTreatedAsSpace.end() && iterator->stringOffset == characterIndex)
+                setWidth(advances[i], iterator->advance);
+        }
+
+        if (measureWidthChange)
+            afterWidth += width(advances[i]);
     }
     charactersTreatedAsSpace.clear();
 
-    float afterWidth = 0;
-    for (unsigned i = lastGlyphCount; i < glyphBufferSize; ++i)
-        afterWidth += width(advances[i]);
+    if (!measureWidthChange)
+        return { 0, initialAdvance };
 
     return { afterWidth - beforeWidth, initialAdvance };
 }
@@ -287,6 +297,8 @@ struct AdvanceInternalState {
 
     void updateFont(const Font* newFont)
     {
+        if (font.get() == newFont && lastFont.get() == newFont)
+            return;
         lastFont = std::exchange(font, newFont);
     }
 };
@@ -410,6 +422,11 @@ inline void WidthIterator::advanceInternal(TextIterator& textIterator, GlyphBuff
     AdvanceInternalState advanceInternalState(glyphBuffer, primaryFont, textIterator.currentIndex());
     SmallCapsState smallCapsState(fontDescription);
 
+    const auto textSpacingTrim = fontDescription.textSpacingTrim();
+    const bool needsTextSpacingTrim = !textSpacingTrim.isSpaceAll();
+    const bool skipSmallCaps = smallCapsState.skipSmallCapsProcessing();
+    const unsigned runLength = m_run->length();
+
     char32_t character = 0;
     float width = 0;
     unsigned clusterLength = 0;
@@ -420,11 +437,20 @@ inline void WidthIterator::advanceInternal(TextIterator& textIterator, GlyphBuff
         m_containsTabs |= character == tabCharacter;
         advanceInternalState.currentCharacterIndex = textIterator.currentIndex();
         unsigned advanceLength = clusterLength;
-        if (advanceInternalState.currentCharacterIndex + advanceLength == m_run->length())
+        if (advanceInternalState.currentCharacterIndex + advanceLength == runLength)
             m_lastCharacterIndex = advanceInternalState.currentCharacterIndex;
-        bool isDefaultIgnorable = isDefaultIgnorableCodePoint(character);
+        bool isDefaultIgnorable = isDefaultIgnorableCodePointFast(character);
+#if defined(WEBKIT_IOS6)
+        m_mayNeedVisibilityRules = m_mayNeedVisibilityRules
+            || isDefaultIgnorable
+            || character <= lastControlCharacter
+            || character == noBreakSpace
+            || character == objectReplacementCharacter;
+#endif
 
-        auto capitalizedCharacter = capitalized(character);
+        std::optional<char32_t> capitalizedCharacter;
+        if (!skipSmallCaps)
+            capitalizedCharacter = capitalized(character);
         char32_t characterToWrite = character;
 
         auto advanceToNextCharacter = [&] {
@@ -442,13 +468,16 @@ inline void WidthIterator::advanceInternal(TextIterator& textIterator, GlyphBuff
 #endif
         auto glyphData = m_fontCascade->glyphDataForCharacter(character, false, FontVariant::Normal);
 
-        RefPtr halfWidthFont = applyTextSpacingTrimIfNeeded(glyphData, character, fontDescription.textSpacingTrim());
+        RefPtr<Font> halfWidthFont;
+        if (needsTextSpacingTrim)
+            halfWidthFont = applyTextSpacingTrimIfNeeded(glyphData, character, textSpacingTrim);
 
-        advanceInternalState.updateFont(glyphData.font ? protect(glyphData.font).get() : primaryFont.ptr());
-        smallCapsState.shouldSynthesizeCharacter = shouldSynthesizeSmallCaps(smallCapsState.dontSynthesizeSmallCaps, advanceInternalState.font.get(), character, capitalizedCharacter, smallCapsState.fontVariantCaps, smallCapsState.engageAllSmallCapsProcessing);
+        advanceInternalState.updateFont(glyphData.font ? glyphData.font.get() : primaryFont.ptr());
+        smallCapsState.shouldSynthesizeCharacter = !skipSmallCaps && shouldSynthesizeSmallCaps(smallCapsState.dontSynthesizeSmallCaps, advanceInternalState.font.get(), character, capitalizedCharacter, smallCapsState.fontVariantCaps, smallCapsState.engageAllSmallCapsProcessing);
         updateCharacterAndSmallCapsIfNeeded(smallCapsState, capitalizedCharacter, characterToWrite);
 
-        advanceInternalState.rangeFont = fontForRange(advanceInternalState.lastFont.get(), smallCapsState, smallCapsState.isLastSmallCaps);
+        if (const auto* rangeFont = fontForRange(advanceInternalState.lastFont.get(), smallCapsState, smallCapsState.isLastSmallCaps); rangeFont != advanceInternalState.rangeFont.get())
+            advanceInternalState.rangeFont = rangeFont;
         startNewFontRangeIfNeeded(advanceInternalState, smallCapsState, fontDescription);
         if (resetFontRangeIfNeeded(advanceInternalState, smallCapsState, fontDescription, textIterator))
             continue;
@@ -458,7 +487,7 @@ inline void WidthIterator::advanceInternal(TextIterator& textIterator, GlyphBuff
 
         Glyph glyph = glyphData.glyph;
         if (glyphData.font.get() != advanceInternalState.nextRangeFont || character != characterToWrite)
-            glyph = Ref { *advanceInternalState.nextRangeFont }->glyphForCharacter(characterToWrite);
+            glyph = advanceInternalState.nextRangeFont->glyphForCharacter(characterToWrite);
 
         bool isIgnorable = !glyph && isDefaultIgnorable;
         if (isIgnorable) {
@@ -467,13 +496,18 @@ inline void WidthIterator::advanceInternal(TextIterator& textIterator, GlyphBuff
             continue;
         }
 
-        Ref currentRangeFont = *advanceInternalState.nextRangeFont;
+        const Font& currentRangeFont = *advanceInternalState.nextRangeFont;
 
-        width = currentRangeFont->widthForGlyph(glyph, Font::SyntheticBoldInclusion::Exclude); // We apply synthetic bold after shaping, in applyCSSVisibilityRules().
+#if defined(WEBKIT_IOS6)
+        if (currentRangeFont.syntheticBoldOffset())
+            m_mayNeedSyntheticBold = true;
+#endif
+
+        width = currentRangeFont.widthForGlyph(glyph, Font::SyntheticBoldInclusion::Exclude);
         advanceInternalState.widthOfCurrentFontRange += width;
 
         if (FontCascade::treatAsSpace(characterToWrite))
-            advanceInternalState.charactersTreatedAsSpace.constructAndAppend(advanceInternalState.currentCharacterIndex, characterToWrite == space, characterToWrite == tabCharacter ? width : currentRangeFont->spaceWidth(Font::SyntheticBoldInclusion::Exclude));
+            advanceInternalState.charactersTreatedAsSpace.constructAndAppend(advanceInternalState.currentCharacterIndex, characterToWrite == space, characterToWrite == tabCharacter ? width : currentRangeFont.spaceWidth(Font::SyntheticBoldInclusion::Exclude));
 
         m_glyphBounds.computeIfNeeded(glyph, currentRangeFont, advanceInternalState.currentCharacterIndex, width);
 
@@ -737,7 +771,7 @@ bool WidthIterator::characterCanUseSimplifiedTextMeasuring(char32_t codePoint, b
         return false;
     }
 
-    if (codePoint >= HiraganaLetterSmallA || isControlCharacter(codePoint))
+    if (codePoint >= HiraganaLetterSmallA || isControlCharacterFast(codePoint))
         return false;
 
     return true;
@@ -746,6 +780,11 @@ bool WidthIterator::characterCanUseSimplifiedTextMeasuring(char32_t codePoint, b
 void WidthIterator::applyCSSVisibilityRules(GlyphBuffer& glyphBuffer, unsigned glyphBufferStartIndex)
 {
     // This function needs to be kept in sync with characterCanUseSimplifiedTextMeasuring().
+
+#if defined(WEBKIT_IOS6)
+    if (!m_mayNeedVisibilityRules && !m_mayNeedSyntheticBold)
+        return;
+#endif
 
     float yPosition = height(glyphBuffer.initialAdvance());
 
@@ -784,8 +823,10 @@ void WidthIterator::applyCSSVisibilityRules(GlyphBuffer& glyphBuffer, unsigned g
         glyphBuffer.makeGlyphInvisible(index);
     };
 
-    for (unsigned i = glyphBufferStartIndex; i < glyphBuffer.size(); yPosition += height(glyphBuffer.advanceAt(i)), ++i) {
-        auto stringOffset = glyphBuffer.checkedStringOffsetAt(i, m_run->length());
+    unsigned runLength = m_run->length();
+    unsigned glyphBufferSize = glyphBuffer.size();
+    for (unsigned i = glyphBufferStartIndex; i < glyphBufferSize; yPosition += height(glyphBuffer.advanceAt(i)), ++i) {
+        auto stringOffset = glyphBuffer.checkedStringOffsetAt(i, runLength);
         if (!stringOffset)
             continue;
         auto characterResponsibleForThisGlyph = m_run.get()[stringOffset.value()];
@@ -816,7 +857,7 @@ void WidthIterator::applyCSSVisibilityRules(GlyphBuffer& glyphBuffer, unsigned g
             continue;
         }
         // "Control characters (Unicode category Cc)—other than tabs (U+0009), line feeds (U+000A), carriage returns (U+000D) and sequences that form a segment break—must be rendered as a visible glyph"
-        if (isControlCharacter(characterResponsibleForThisGlyph)) {
+        if (isControlCharacterFast(characterResponsibleForThisGlyph)) {
             // Let's assume that .notdef is visible.
             GlyphBufferGlyph visibleGlyph = 0;
             clobberGlyph(i, visibleGlyph);
@@ -842,6 +883,10 @@ void WidthIterator::finalize(GlyphBuffer& buffer)
 void WidthIterator::advance(unsigned offset, GlyphBuffer& glyphBuffer)
 {
     m_containsTabs = false;
+#if defined(WEBKIT_IOS6)
+    m_mayNeedVisibilityRules = false;
+    m_mayNeedSyntheticBold = false;
+#endif
     unsigned length = m_run->length();
 
     if (offset > length)

@@ -25,6 +25,7 @@
 
 #import "config.h"
 #import "LegacyTileCache.h"
+#import "MemoryRelease.h"
 
 #if PLATFORM(IOS_FAMILY)
 
@@ -38,11 +39,34 @@
 #import "SystemMemory.h"
 #import "WAKWindow.h"
 #import "WKGraphics.h"
+#import "MemoryCache.h"
 #import "WebCoreThreadRun.h"
 #import <CoreText/CoreText.h>
 #import <pal/spi/cocoa/QuartzCoreSPI.h>
+#import <stdlib.h>
 #import <wtf/MemoryPressureHandler.h>
 #import <wtf/RAMSize.h>
+
+#if defined(WEBKIT_IOS6)
+#include <unistd.h>
+static bool tileCacheChatterEnabled()
+{
+    static int enabled = -1;
+    if (enabled < 0)
+        enabled = access("/tmp/native-engine-log", F_OK) == 0 ? 1 : 0;
+    return enabled == 1;
+}
+
+static unsigned webkitIOS6TileBudgetFromEnvironment(const char* name, unsigned fallbackMegabytes)
+{
+    const char* value = getenv(name);
+    int megabytes = value ? atoi(value) : 0;
+    if (megabytes <= 0 || megabytes > 256)
+        megabytes = static_cast<int>(fallbackMegabytes);
+    return static_cast<unsigned>(megabytes) * 1024 * 1024;
+}
+#endif
+
 
 // FIXME: This should go into a WAKViewInternals.h header.
 @interface WAKView (WebViewExtras)
@@ -63,6 +87,12 @@
 @end
 
 namespace WebCore {
+
+#if defined(WEBKIT_IOS6)
+extern "C" int g_webkitIOS6PendingDrawWork;
+extern "C" unsigned g_webkitIOS6PaintsRefusedForLayout;
+extern "C" { int g_webkitIOS6TileDidDrawPending = 0; }
+#endif
 
 void LegacyTileCache::ref() const
 {
@@ -101,10 +131,11 @@ CALayer* LegacyTileCache::hostLayer() const
 
 FloatRect LegacyTileCache::visibleRectInLayer(CALayer *layer) const
 {
-    if (m_overrideVisibleRect)
-        return [layer convertRect:m_overrideVisibleRect.value() fromLayer:hostLayer()];
-
-    return [layer convertRect:[m_window extendedVisibleRect] fromLayer:hostLayer()];
+    CALayer *host = [m_window hostLayer];
+    CGRect rect = m_overrideVisibleRect ? CGRect(m_overrideVisibleRect.value()) : [m_window extendedVisibleRect];
+    if (layer == host)
+        return rect;
+    return [layer convertRect:rect fromLayer:host];
 }
 
 bool LegacyTileCache::setOverrideVisibleRect(const FloatRect& rect)
@@ -403,7 +434,7 @@ void LegacyTileCache::finishedCreatingTiles(bool didCreateTiles, bool createMore
             m_zoomedInTileGrid->dropAllTiles();
         } else if (activeTileGrid() == m_zoomedInTileGrid.get()) {
             // Pass the minimum possible distance to consider all tiles, even visible ones.
-            m_zoomedOutTileGrid->dropDistantTiles(0, std::numeric_limits<double>::min());
+            m_zoomedOutTileGrid->dropDistantTiles(0, std::numeric_limits<double>::min(), m_zoomedOutTileGrid->visibleRect());
         }
     }
 
@@ -422,7 +453,11 @@ void LegacyTileCache::tileCreationTimerFired()
 
 void LegacyTileCache::createTilesInActiveGrid(SynchronousTileCreationMode mode)
 {
+#if defined(WEBKIT_IOS6)
+    if (MemoryPressureHandler::singleton().memoryPressureStatus() == SystemMemoryPressureStatus::Critical) {
+#else
     if (MemoryPressureHandler::singleton().isUnderMemoryPressure()) {
+#endif
         LOG(MemoryPressure, "Under memory pressure at: %s", __PRETTY_FUNCTION__);
         removeAllNonVisibleTilesInternal();
     }
@@ -433,6 +468,9 @@ unsigned LegacyTileCache::tileCapacityForGrid(LegacyTileGrid* grid)
 {
     static unsigned capacity;
     if (!capacity) {
+#if defined(WEBKIT_IOS6)
+        capacity = webkitIOS6TileBudgetFromEnvironment("WEBKIT_IOS6_TILE_BUDGET_MB", 24);
+#else
         size_t totalMemory = ramSize() / 1024 / 1024;
         if (totalMemory >= 1024)
             capacity = 128 * 1024 * 1024;
@@ -440,6 +478,7 @@ unsigned LegacyTileCache::tileCapacityForGrid(LegacyTileGrid* grid)
             capacity = 64 * 1024 * 1024;
         else
             capacity = 32 * 1024 * 1024;
+#endif
     }
 
     int gridCapacity;
@@ -453,6 +492,37 @@ unsigned LegacyTileCache::tileCapacityForGrid(LegacyTileGrid* grid)
         gridCapacity = capacity * 3 / 4;
     else
         gridCapacity = capacity;
+
+#if defined(WEBKIT_IOS6)
+    static const unsigned activeGridFloor = webkitIOS6TileBudgetFromEnvironment("WEBKIT_IOS6_TILE_FLOOR_MB", 18);
+    if (gridCapacity < static_cast<int>(activeGridFloor * 4 / 3))
+        gridCapacity = static_cast<int>(activeGridFloor * 4 / 3);
+#endif
+
+    static int lastReportedLevel = -1;
+    if (memoryLevel != lastReportedLevel) {
+        lastReportedLevel = memoryLevel;
+        if (tileCacheChatterEnabled()) WTFLogAlways("[tilebudget] systemMemoryLevel %d -> grid capacity %.1f MB (active grid gets %.1f MB)",
+            memoryLevel, gridCapacity / (1024.0 * 1024.0), (gridCapacity * 3 / 4) / (1024.0 * 1024.0));
+    }
+
+    if (memoryLevel > 0 && memoryLevel < 25) {
+        static CFAbsoluteTime lastRelease;
+        static CFAbsoluteTime lastCriticalRelease;
+        CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+        bool desperate = memoryLevel < 10;
+        double sinceLast = now - (desperate ? lastCriticalRelease : lastRelease);
+        if (sinceLast > (desperate ? 60.0 : 20.0)) {
+            if (desperate)
+                lastCriticalRelease = now;
+            lastRelease = now;
+            if (tileCacheChatterEnabled()) WTFLogAlways("[tilebudget] level %d: releasing engine memory%s", memoryLevel, desperate ? " (critical)" : "");
+            WebThreadRun(^{
+                MemoryCache::singleton().pruneLiveResourcesToSize(4 * 1024 * 1024, false);
+                WebCore::releaseMemory(desperate ? WTF::Critical::Yes : WTF::Critical::No, WTF::Synchronous::No);
+            });
+        }
+    }
 
     if (keepsZoomedOutTiles() && grid == m_zoomedOutTileGrid.get()) {
         if (activeTileGrid() == m_zoomedOutTileGrid.get())
@@ -508,18 +578,20 @@ void LegacyTileCache::drawReplacementImage(LegacyTileLayer* layer, CGContextRef 
     CGContextDrawImage(context, imageRect, image);
 }
 
-void LegacyTileCache::drawWindowContent(LegacyTileLayer* layer, CGContextRef context, CGRect dirtyRect, DrawingFlags drawingFlags)
+void LegacyTileCache::drawWindowContent(LegacyTileLayer* layer, CGContextRef context, CGRect dirtyRect, DrawingFlags drawingFlags, CGRect frame)
 {
-    CGRect frame = [layer frame];
-    FontAntialiasingStateSaver fontAntialiasingState(context, [m_window useOrientationDependentFontAntialiasing] && [layer isOpaque]);
-    fontAntialiasingState.setup([WAKWindow hasLandscapeOrientation]);
+    bool useOrientationDependentFontAntialiasing = [m_window useOrientationDependentFontAntialiasing] && [layer isOpaque];
+    FontAntialiasingStateSaver fontAntialiasingState(context, useOrientationDependentFontAntialiasing);
+    fontAntialiasingState.setup(useOrientationDependentFontAntialiasing && [WAKWindow hasLandscapeOrientation]);
 
     if (drawingFlags == DrawingFlags::Snapshotting)
         [m_window setIsInSnapshottingPaint:YES];
         
     CGSRegionObj drawRegion = (CGSRegionObj)[layer regionBeingDrawn];
     CGFloat contentsScale = [layer contentsScale];
-    
+
+    CALayer *host = hostLayer();
+
     if (drawRegion && shouldRepaintInPieces(dirtyRect, drawRegion, contentsScale)) {
         // Use fine grained repaint rectangles to minimize the amount of painted pixels.
         CGSRegionEnumeratorObj enumerator = CGSRegionEnumerator(drawRegion);
@@ -531,13 +603,23 @@ void LegacyTileCache::drawWindowContent(LegacyTileLayer* layer, CGContextRef con
             adjustedSubRect.size.width /= contentsScale;
             adjustedSubRect.size.height /= contentsScale;
 
-            CGRect subRectInSuper = [hostLayer() convertRect:adjustedSubRect fromLayer:layer];
+            CGRect subRectInSuper = [host convertRect:adjustedSubRect fromLayer:layer];
             [m_window displayRect:subRectInSuper];
         }
         CGSReleaseRegionEnumerator(enumerator);
     } else {
         // Simple repaint
-        CGRect dirtyRectInSuper = [hostLayer() convertRect:dirtyRect fromLayer:layer];
+        CGRect dirtyRectInSuper = [host convertRect:dirtyRect fromLayer:layer];
+#if defined(WEBKIT_IOS6)
+        if (([]() { static const bool logTilePaintOnce = getenv("WEBKIT_IOS6_LOG_PAINT") != nullptr; return logTilePaintOnce; }())) {
+            fprintf(stderr, "[ios6 paint] tile %g,%g %gx%g dirty %g,%g %gx%g content view %s\n",
+                frame.origin.x, frame.origin.y, frame.size.width, frame.size.height,
+                dirtyRectInSuper.origin.x, dirtyRectInSuper.origin.y,
+                dirtyRectInSuper.size.width, dirtyRectInSuper.size.height,
+                [m_window contentView] ? object_getClassName([m_window contentView]) : "(none)");
+            fflush(stderr);
+        }
+#endif
         [m_window displayRect:dirtyRectInSuper];
     }
     
@@ -555,16 +637,26 @@ void LegacyTileCache::drawLayer(LegacyTileLayer* layer, CGContextRef context, Dr
 
     WKSetCurrentGraphicsContext(context);
 
+
     CGRect dirtyRect = CGContextGetClipBoundingBox(context);
     CGRect frame = [layer frame];
     CGContextTranslateCTM(context, -frame.origin.x, -frame.origin.y);
     CGRect scaledFrame = [hostLayer() convertRect:[layer bounds] fromLayer:layer];
     CGContextScaleCTM(context, frame.size.width / scaledFrame.size.width, frame.size.height / scaledFrame.size.height);
 
+#if defined(WEBKIT_IOS6)
+    unsigned refusedPaintsBeforeDrawing = g_webkitIOS6PaintsRefusedForLayout;
+#endif
+
     if (RetainPtr<CGImage> contentReplacementImage = this->contentReplacementImage())
         drawReplacementImage(layer, context, contentReplacementImage.get());
     else
-        drawWindowContent(layer, context, dirtyRect, drawingFlags);
+        drawWindowContent(layer, context, dirtyRect, drawingFlags, frame);
+
+#if defined(WEBKIT_IOS6)
+    if (drawingFlags != DrawingFlags::Snapshotting && g_webkitIOS6PaintsRefusedForLayout != refusedPaintsBeforeDrawing)
+        setNeedsDisplayInRect(enclosingIntRect(FloatRect(frame)));
+#endif
 
     ++layer.paintCount;
     if (m_tilePaintCountersVisible) {
@@ -600,7 +692,14 @@ void LegacyTileCache::drawLayer(LegacyTileLayer* layer, CGContextRef context, Dr
     }
 
     WAKView* view = [m_window contentView];
+#if defined(WEBKIT_IOS6)
+    if (view && !g_webkitIOS6TileDidDrawPending) {
+        g_webkitIOS6TileDidDrawPending = 1;
+        [view performSelector:@selector(_dispatchTileDidDraw:) withObject:layer afterDelay:0.0];
+    }
+#else
     [view performSelector:@selector(_dispatchTileDidDraw:) withObject:layer afterDelay:0.0];
+#endif
 }
 
 void LegacyTileCache::setNeedsDisplay()
@@ -616,8 +715,20 @@ void LegacyTileCache::scheduleRenderingUpdateForPendingRepaint()
 
 void LegacyTileCache::setNeedsDisplayInRect(const IntRect& dirtyRect)
 {
+    g_webkitIOS6PendingDrawWork = 1;
     Locker locker { m_savedDisplayRectMutex };
     bool addedFirstRect = m_savedDisplayRects.isEmpty();
+#if defined(WEBKIT_IOS6)
+    if (!addedFirstRect) {
+        IntRect& lastRect = m_savedDisplayRects.last();
+        if (lastRect.contains(dirtyRect))
+            return;
+        if (dirtyRect.contains(lastRect)) {
+            lastRect = dirtyRect;
+            return;
+        }
+    }
+#endif
     m_savedDisplayRects.append(dirtyRect);
     if (!addedFirstRect)
         return;
@@ -666,6 +777,11 @@ bool LegacyTileCache::isTileCreationSuspended() const
 
 bool LegacyTileCache::isTileInvalidationSuspended() const 
 { 
+    if (m_tilingMode == Panning) {
+        LegacyTileGrid* grid = const_cast<LegacyTileCache*>(this)->activeTileGrid();
+        if (grid && grid->shouldUseMinimalTileCoverage())
+            return false;
+    }
     return m_tilingMode == Zooming || m_tilingMode == Panning || m_tilingMode == ScrollToTop || m_tilingMode == Disabled; 
 }
 
@@ -767,8 +883,53 @@ void LegacyTileCache::setSpeculativeTileCreationEnabled(bool enabled)
         m_tileCreationTimer.startOneShot(0_s);
 }
 
+extern "C" { int g_webkitIOS6PendingDrawWork = 1; }
+extern "C" { unsigned g_webkitIOS6PaintsRefusedForLayout = 0; }
+
+static double webkitIOS6EngineIntervalFromEnvironment(const char* name, double fallback)
+{
+    const char* value = getenv(name);
+    if (!value)
+        return fallback;
+    double milliseconds = atof(value);
+    if (milliseconds < 0)
+        return fallback;
+    return milliseconds / 1000.0;
+}
+
+bool LegacyTileCache::mainThreadMustWaitForEngine()
+{
+    static const double mustWaitAfter = webkitIOS6EngineIntervalFromEnvironment("WEBKIT_IOS6_ENGINE_MUST_WAIT_MS", 0.15);
+    return CFAbsoluteTimeGetCurrent() - lastPreparedToDraw() > mustWaitAfter;
+}
+
+double& LegacyTileCache::lastPreparedToDraw()
+{
+    static double when;
+    return when;
+}
+
+bool LegacyTileCache::mainThreadShouldWaitForEngine()
+{
+    if (g_webkitIOS6PendingDrawWork)
+        return true;
+
+    static const double resyncAfter = webkitIOS6EngineIntervalFromEnvironment("WEBKIT_IOS6_ENGINE_RESYNC_MS", 0.25);
+    static CFAbsoluteTime lastSynchronised;
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (now - lastSynchronised > resyncAfter) {
+        lastSynchronised = now;
+        return true;
+    }
+    return false;
+}
+
 void LegacyTileCache::prepareToDraw()
 {
+#if defined(WEBKIT_IOS6)
+    g_webkitIOS6PendingDrawWork = 0;
+#endif
+
     // This will trigger document relayout if needed.
     [[m_window contentView] viewWillDraw];
 
@@ -776,6 +937,11 @@ void LegacyTileCache::prepareToDraw()
         Locker locker { m_tileMutex };
         flushSavedDisplayRects();
     }
+
+#if !defined(WEBKIT_IOS6)
+    g_webkitIOS6PendingDrawWork = 0;
+#endif
+    lastPreparedToDraw() = CFAbsoluteTimeGetCurrent();
 }
 
 void LegacyTileCache::setLayerPoolCapacity(unsigned capacity)

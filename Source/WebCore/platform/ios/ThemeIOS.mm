@@ -41,19 +41,31 @@ Theme& Theme::singleton()
 
 InterfaceContrastPreference ThemeIOS::userPreferredContrast() const
 {
+#if defined(WEBKIT_IOS6)
+    return InterfaceContrastPreference::NoPreference;
+#else
     if (PAL::softLink_UIKit_UIAccessibilityDarkerSystemColorsEnabled())
         return InterfaceContrastPreference::MoreContrast;
     return InterfaceContrastPreference::NoPreference;
+#endif
 }
 
 bool ThemeIOS::userPrefersReducedMotion() const
 {
+#if defined(WEBKIT_IOS6)
+    return false;
+#else
     return PAL::softLink_UIKit_UIAccessibilityIsReduceMotionEnabled();
+#endif
 }
 
 bool ThemeIOS::userPrefersOnOffLabels() const
 {
+#if defined(WEBKIT_IOS6)
+    return false;
+#else
     return PAL::softLink_UIKit_UIAccessibilityIsOnOffSwitchLabelsEnabled();
+#endif
 }
 
 }

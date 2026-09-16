@@ -507,6 +507,37 @@ bool isSystemFont(CTFontRef);
 WEBCORE_EXPORT RetainPtr<CTFontRef> createCTFont(CFDictionaryRef attributes, float size, CTFontDescriptorOptions, CFStringRef referenceURL, CFStringRef desiredPostScriptName);
 #endif
 
+#if USE(CG)
+
+class ScopedTextMatrix {
+public:
+    ScopedTextMatrix(CGAffineTransform newMatrix, CGContextRef context)
+        : m_context(context)
+        , m_textMatrix(CGContextGetTextMatrix(context))
+        , m_changed(!CGAffineTransformEqualToTransform(newMatrix, m_textMatrix))
+    {
+        if (m_changed)
+            CGContextSetTextMatrix(m_context, newMatrix);
+    }
+
+    ~ScopedTextMatrix()
+    {
+        if (m_changed)
+            CGContextSetTextMatrix(m_context, m_textMatrix);
+    }
+
+    CGAffineTransform savedMatrix() const
+    {
+        return m_textMatrix;
+    }
+
+private:
+    CGContextRef m_context;
+    CGAffineTransform m_textMatrix;
+    bool m_changed;
+};
+
+#endif
 
 #if PLATFORM(WIN)
 // This is a scaling factor for Windows GDI fonts. We do this for

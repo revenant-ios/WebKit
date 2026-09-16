@@ -115,7 +115,6 @@ private:
     void heapDeleteMin();
     void heapIncreaseKey();
     void heapInsert();
-    void heapPop();
     void heapPopMin();
     static void heapDeleteNullMin(ThreadTimerHeap&);
 
@@ -191,8 +190,12 @@ private:
 
 inline void TimerBase::stop()
 {
-    if (m_heapItemWithBitfields.pointer())
-        stopSlowCase();
+    if (auto* item = m_heapItemWithBitfields.pointer()) {
+        if (item->time)
+            stopSlowCase();
+        else
+            m_repeatInterval = 0_s;
+    }
 }
 
 inline bool TimerBase::isActive() const

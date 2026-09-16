@@ -65,15 +65,24 @@ LegacyTileGridTile::LegacyTileGridTile(LegacyTileGrid* tileGrid, const IntRect& 
     }
     LegacyTileLayer* layer = m_tileLayer.get();
 
-    if (NSString *formatString = contentsFormatString(PlatformCALayer::contentsFormatForLayer()))
-        layer.contentsFormat = formatString;
+    if (NSString *formatString = contentsFormatString(PlatformCALayer::contentsFormatForLayer())) {
+        if (![formatString isEqualToString:layer.contentsFormat])
+            layer.contentsFormat = formatString;
+    }
 
     [layer setTileGrid:tileGrid];
-    [layer setOpaque:tileCache->tilesOpaque()];
-    [layer setEdgeAntialiasingMask:0];
-    [layer setNeedsLayoutOnGeometryChange:NO];
-    [layer setContentsScale:screenScale];
-    [layer setDrawsAsynchronously:tileCache->acceleratedDrawingEnabled()];
+    const BOOL opaque = tileCache->tilesOpaque();
+    if ([layer isOpaque] != opaque)
+        [layer setOpaque:opaque];
+    if ([layer edgeAntialiasingMask])
+        [layer setEdgeAntialiasingMask:0];
+    if ([layer needsLayoutOnGeometryChange])
+        [layer setNeedsLayoutOnGeometryChange:NO];
+    if ([layer contentsScale] != screenScale)
+        [layer setContentsScale:screenScale];
+    const BOOL drawsAsynchronously = tileCache->acceleratedDrawingEnabled();
+    if ([layer drawsAsynchronously] != drawsAsynchronously)
+        [layer setDrawsAsynchronously:drawsAsynchronously];
 
     // Host layer may have other sublayers. Keep the tile layers at the beginning of the array
     // so they are painted behind everything else.
@@ -128,6 +137,8 @@ void LegacyTileGridTile::showBorder(bool flag)
         [layer setBorderColor:cachedCGColor(protect(m_tileGrid->tileCache())->colorForGridTileBorder(m_tileGrid)).get()];
         [layer setBorderWidth:0.5f];
     } else {
+        if (!layer.borderWidth && !layer.borderColor)
+            return;
         [layer setBorderColor:nil];
         [layer setBorderWidth:0];
     }
