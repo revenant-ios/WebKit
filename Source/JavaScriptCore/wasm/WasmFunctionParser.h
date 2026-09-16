@@ -2084,21 +2084,21 @@ template<typename Context>
 auto FunctionParser<Context>::parseExpression() -> PartialResult
 {
     switch (m_currentOpcode) {
-#define CREATE_CASE(name, id, b3op, inc, lhsType, rhsType, returnType) case OpType::name: return binaryCase(OpType::name, &Context::add##name, Types::returnType, Types::lhsType, Types::rhsType);
+    #define CREATE_CASE(name, id, b3op, inc, lhsType, rhsType, returnType) case OpType::name: return binaryCase(OpType::name, &Context::add##name, Types::returnType, Types::lhsType, Types::rhsType);
         FOR_EACH_WASM_NON_COMPARE_BINARY_OP(CREATE_CASE)
-#undef CREATE_CASE
+    #undef CREATE_CASE
 
-#define CREATE_CASE(name, id, b3op, inc, lhsType, rhsType, returnType) case OpType::name: return binaryCompareCase(OpType::name, &Context::add##name, Types::returnType, Types::lhsType, Types::rhsType);
+    #define CREATE_CASE(name, id, b3op, inc, lhsType, rhsType, returnType) case OpType::name: return binaryCompareCase(OpType::name, &Context::add##name, Types::returnType, Types::lhsType, Types::rhsType);
         FOR_EACH_WASM_COMPARE_BINARY_OP(CREATE_CASE)
-#undef CREATE_CASE
+    #undef CREATE_CASE
 
-#define CREATE_CASE(name, id, b3op, inc, operandType, returnType) case OpType::name: return unaryCase(OpType::name, &Context::add##name, Types::returnType, Types::operandType);
+    #define CREATE_CASE(name, id, b3op, inc, operandType, returnType) case OpType::name: return unaryCase(OpType::name, &Context::add##name, Types::returnType, Types::operandType);
         FOR_EACH_WASM_NON_COMPARE_UNARY_OP(CREATE_CASE)
-#undef CREATE_CASE
+    #undef CREATE_CASE
 
-#define CREATE_CASE(name, id, b3op, inc, operandType, returnType) case OpType::name: return unaryCompareCase(OpType::name, &Context::add##name, Types::returnType, Types::operandType);
+    #define CREATE_CASE(name, id, b3op, inc, operandType, returnType) case OpType::name: return unaryCompareCase(OpType::name, &Context::add##name, Types::returnType, Types::operandType);
         FOR_EACH_WASM_COMPARE_UNARY_OP(CREATE_CASE)
-#undef CREATE_CASE
+    #undef CREATE_CASE
 
     case Select: {
         TypedExpression condition;
@@ -2144,13 +2144,13 @@ auto FunctionParser<Context>::parseExpression() -> PartialResult
         return { };
     }
 
-#define CREATE_CASE(name, id, b3op, inc, memoryType) case OpType::name: return load(Types::memoryType);
-FOR_EACH_WASM_MEMORY_LOAD_OP(CREATE_CASE)
-#undef CREATE_CASE
+    #define CREATE_CASE(name, id, b3op, inc, memoryType) case OpType::name: return load(Types::memoryType);
+    FOR_EACH_WASM_MEMORY_LOAD_OP(CREATE_CASE)
+    #undef CREATE_CASE
 
-#define CREATE_CASE(name, id, b3op, inc, memoryType) case OpType::name: return store(Types::memoryType);
-FOR_EACH_WASM_MEMORY_STORE_OP(CREATE_CASE)
-#undef CREATE_CASE
+    #define CREATE_CASE(name, id, b3op, inc, memoryType) case OpType::name: return store(Types::memoryType);
+    FOR_EACH_WASM_MEMORY_STORE_OP(CREATE_CASE)
+    #undef CREATE_CASE
 
     case F32Const: {
         uint32_t constant;
@@ -2417,9 +2417,9 @@ FOR_EACH_WASM_MEMORY_STORE_OP(CREATE_CASE)
             break;
         }
 
-#define CREATE_CASE(name, id, b3op, inc, operandType, returnType) case Ext1OpType::name: return truncSaturated(op, Types::returnType, Types::operandType);
+    #define CREATE_CASE(name, id, b3op, inc, operandType, returnType) case Ext1OpType::name: return truncSaturated(op, Types::returnType, Types::operandType);
         FOR_EACH_WASM_TRUNC_SATURATED_OP(CREATE_CASE)
-#undef CREATE_CASE
+    #undef CREATE_CASE
 
         case Ext1OpType::I64Add128:
         case Ext1OpType::I64Sub128: {
@@ -3089,21 +3089,21 @@ FOR_EACH_WASM_MEMORY_STORE_OP(CREATE_CASE)
         m_context.willParseExtendedOpcode();
 
         ExtAtomicOpType op = static_cast<ExtAtomicOpType>(m_currentExtOp);
-#if ENABLE(WEBASSEMBLY_OMGJIT)
+    #if ENABLE(WEBASSEMBLY_OMGJIT)
         if (Options::dumpWasmOpcodeStatistics()) [[unlikely]]
             WasmOpcodeCounter::singleton().increment(op);
-#endif
+    #endif
 
         switch (op) {
-#define CREATE_CASE(name, id, b3op, inc, memoryType) case ExtAtomicOpType::name: return atomicLoad(op, Types::memoryType);
+    #define CREATE_CASE(name, id, b3op, inc, memoryType) case ExtAtomicOpType::name: return atomicLoad(op, Types::memoryType);
         FOR_EACH_WASM_EXT_ATOMIC_LOAD_OP(CREATE_CASE)
-#undef CREATE_CASE
-#define CREATE_CASE(name, id, b3op, inc, memoryType) case ExtAtomicOpType::name: return atomicStore(op, Types::memoryType);
+    #undef CREATE_CASE
+    #define CREATE_CASE(name, id, b3op, inc, memoryType) case ExtAtomicOpType::name: return atomicStore(op, Types::memoryType);
         FOR_EACH_WASM_EXT_ATOMIC_STORE_OP(CREATE_CASE)
-#undef CREATE_CASE
-#define CREATE_CASE(name, id, b3op, inc, memoryType) case ExtAtomicOpType::name: return atomicBinaryRMW(op, Types::memoryType);
+    #undef CREATE_CASE
+    #define CREATE_CASE(name, id, b3op, inc, memoryType) case ExtAtomicOpType::name: return atomicBinaryRMW(op, Types::memoryType);
         FOR_EACH_WASM_EXT_ATOMIC_BINARY_RMW_OP(CREATE_CASE)
-#undef CREATE_CASE
+    #undef CREATE_CASE
         case ExtAtomicOpType::MemoryAtomicWait64:
             return atomicWait(op, Types::I64);
         case ExtAtomicOpType::MemoryAtomicWait32:
@@ -3916,37 +3916,37 @@ FOR_EACH_WASM_MEMORY_STORE_OP(CREATE_CASE)
 
         return { };
     }
-#if ENABLE(B3_JIT)
-    case ExtSIMD: {
-        WASM_PARSER_FAIL_IF(!Options::useWasmSIMD(), "wasm-simd is not enabled"_s);
-        m_context.notifyFunctionUsesSIMD();
-        WASM_PARSER_FAIL_IF(!parseVarUInt32(m_currentExtOp), "can't parse wasm extended opcode"_s);
-        m_context.willParseExtendedOpcode();
+    #if ENABLE(B3_JIT)
+        case ExtSIMD: {
+            WASM_PARSER_FAIL_IF(!Options::useWasmSIMD(), "wasm-simd is not enabled"_s);
+            m_context.notifyFunctionUsesSIMD();
+            WASM_PARSER_FAIL_IF(!parseVarUInt32(m_currentExtOp), "can't parse wasm extended opcode"_s);
+            m_context.willParseExtendedOpcode();
 
-        constexpr bool isReachable = true;
+            constexpr bool isReachable = true;
 
-        ExtSIMDOpType op = static_cast<ExtSIMDOpType>(m_currentExtOp);
-        if (Options::dumpWasmOpcodeStatistics()) [[unlikely]]
-            WasmOpcodeCounter::singleton().increment(op);
+            ExtSIMDOpType op = static_cast<ExtSIMDOpType>(m_currentExtOp);
+            if (Options::dumpWasmOpcodeStatistics()) [[unlikely]]
+                WasmOpcodeCounter::singleton().increment(op);
 
-        switch (op) {
-        #define CREATE_SIMD_CASE(name, _, laneOp, lane, signMode) case ExtSIMDOpType::name: return simd<isReachable>(SIMDLaneOperation::laneOp, lane, signMode);
-        FOR_EACH_WASM_EXT_SIMD_GENERAL_OP(CREATE_SIMD_CASE)
-        #undef CREATE_SIMD_CASE
-        #define CREATE_SIMD_CASE(name, _, laneOp, lane, signMode, relArg) case ExtSIMDOpType::name: return simd<isReachable>(SIMDLaneOperation::laneOp, lane, signMode, relArg);
-        FOR_EACH_WASM_EXT_SIMD_REL_OP(CREATE_SIMD_CASE)
-        #undef CREATE_SIMD_CASE
-        default:
-            WASM_PARSER_FAIL_IF(true, "invalid extended simd op "_s, m_currentExtOp);
-            break;
+            switch (op) {
+            #define CREATE_SIMD_CASE(name, _, laneOp, lane, signMode) case ExtSIMDOpType::name: return simd<isReachable>(SIMDLaneOperation::laneOp, lane, signMode);
+            FOR_EACH_WASM_EXT_SIMD_GENERAL_OP(CREATE_SIMD_CASE)
+            #undef CREATE_SIMD_CASE
+            #define CREATE_SIMD_CASE(name, _, laneOp, lane, signMode, relArg) case ExtSIMDOpType::name: return simd<isReachable>(SIMDLaneOperation::laneOp, lane, signMode, relArg);
+            FOR_EACH_WASM_EXT_SIMD_REL_OP(CREATE_SIMD_CASE)
+            #undef CREATE_SIMD_CASE
+            default:
+                WASM_PARSER_FAIL_IF(true, "invalid extended simd op "_s, m_currentExtOp);
+                break;
+            }
+            return { };
         }
-        return { };
-    }
-#else
-    case ExtSIMD:
-        WASM_PARSER_FAIL_IF(true, "wasm-simd is not supported"_s);
-        return { };
-#endif
+    #else
+        case ExtSIMD:
+            WASM_PARSER_FAIL_IF(true, "wasm-simd is not supported"_s);
+            return { };
+    #endif
     }
 
     ASSERT_NOT_REACHED();

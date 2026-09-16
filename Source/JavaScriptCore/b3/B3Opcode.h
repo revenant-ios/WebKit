@@ -131,6 +131,8 @@ enum Opcode : uint8_t {
     ZExt32,
     // Does a bitwise truncation of Int64->Int32 and Double->Float:
     Trunc,
+    TruncHigh,
+    Stitch,
     // Takes ints and returns floating point value. Note that we don't currently provide the opposite operation,
     // because double-to-int conversions have weirdly different semantics on different platforms. Use
     // a patchpoint if you need to do that.
@@ -510,7 +512,9 @@ std::optional<Opcode> NODELETE invertedCompare(Opcode, Type);
 
 inline Opcode constPtrOpcode()
 {
-    return Const64;
+    if (is64Bit())
+        return Const64;
+    return Const32;
 }
 
 inline bool isConstant(Opcode opcode)

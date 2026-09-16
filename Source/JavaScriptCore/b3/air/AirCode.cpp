@@ -55,7 +55,7 @@ static void defaultPrologueGenerator(CCallHelpers& jit, Code& code)
 
     // NOTE: on ARM64, if the callee saves have bigger offsets due to a potential tail call,
     // the macro assembler might assert scratch register usage on store operations emitted by emitSave.
-    AllowMacroScratchRegisterUsageIf allowScratch(jit, isARM64());
+    AllowMacroScratchRegisterUsageIf allowScratch(jit, isARM64() || isARM_THUMB2());
 
     if (code.frameSize()) {
         jit.subPtr(MacroAssembler::TrustedImm32(code.frameSize()), MacroAssembler::stackPointerRegister);
@@ -83,6 +83,16 @@ Code::Code(Procedure& proc)
             RegisterSet all = bank == GP ? RegisterSet::allGPRs() : RegisterSet::allFPRs();
             all.exclude(RegisterSet::stackRegisters());
             all.exclude(RegisterSet::reservedHardwareRegisters());
+#if CPU(ARM)
+#if CPU(ARM_NEON) || CPU(ARM_VFP_V3_D32)
+            if (bank == FP) {
+                for (auto reg = ARMRegisters::d16; reg <= ARMRegisters::d31; reg = MacroAssembler::nextFPRegister(reg))
+                    all.remove(reg);
+            }
+#endif
+            all.remove(MacroAssembler::fpTempRegister);
+            all.remove(MacroAssembler::addressTempRegister);
+#endif
             auto calleeSave = RegisterSet::calleeSaveRegisters();
             all.forEach(
                 [&] (Reg reg) {
@@ -104,6 +114,10 @@ Code::Code(Procedure& proc)
             setRegsInPriorityOrder(bank, result);
         });
 
+#if CPU(ARM_THUMB2)
+    if (auto reg = extendedOffsetAddrRegister())
+        pinRegister(reg);
+#endif
     m_pinnedRegs.add(MacroAssembler::framePointerRegister, IgnoreVectors);
 }
 

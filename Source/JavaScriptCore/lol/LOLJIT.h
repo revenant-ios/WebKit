@@ -25,7 +25,7 @@
 
 #pragma once
 
-#if ENABLE(JIT)
+#if ENABLE(JIT) && USE(JSVALUE64)
 
 #include "BaselineJITCode.h"
 #include "BytecodeUseDef.h"
@@ -302,7 +302,7 @@ private:
     void nextBytecodeIndexWithFlushForJumpTargetsIfNeeded(auto& allocator, bool shouldSetFastPathResumePoint)
     {
         auto next = BytecodeIndex(m_bytecodeIndex.offset() + m_currentInstruction->size());
-        if (m_currentJumpTargetIndex < m_jumpTargets.size() && next.offset() == m_jumpTargets[m_currentJumpTargetIndex]) {
+        if (m_currentJumpTargetIndex < m_unlinkedCodeBlock->numberOfJumpTargets() && next.offset() == m_unlinkedCodeBlock->jumpTarget(m_currentJumpTargetIndex)) {
             if (shouldSetFastPathResumePoint) {
                 // We need to set a resume point for slow paths to jump back to prior to flushing since the next instruction wouldn't have the flushes and we don't want to re-emit them in the slow path.
                 // It's generally ok if a resume point is already set before here, it should still be correct w.r.t. flushing.
@@ -349,9 +349,9 @@ private:
             if (!binding.isValid())
                 continue;
             Location location = allocator.locationOf(binding);
-            ASSERT(location.gpr == gpr);
+            ASSERT(location.gpr() == gpr);
             if (!location.isFlushed)
-                emitPutVirtualRegister(binding, gpr);
+                emitPutVirtualRegister(binding, JSValueRegs(gpr));
         }
     }
 
@@ -366,28 +366,28 @@ private:
             // This is scratch
             if (!binding.isValid())
                 continue;
-            ASSERT(allocator.locationOf(binding).gpr == gpr);
-            emitGetVirtualRegister(binding, gpr);
+            ASSERT(allocator.locationOf(binding).gpr() == gpr);
+            emitGetVirtualRegister(binding, JSValueRegs(gpr));
         }
     }
 
-    void emitWriteBarrier(const auto& allocator, const auto& allocations, GPRReg owner, GPRReg value, GPRReg scratch, WriteBarrierMode mode)
+    void emitWriteBarrier(const auto& allocator, const auto& allocations, JSValueRegs owner, JSValueRegs value, GPRReg scratch, WriteBarrierMode mode)
     {
-        ASSERT(noOverlap(owner, value, scratch));
+        ASSERT(noOverlap(owner, value.payloadGPR(), scratch));
 
         JumpList done;
         if (mode == ShouldFilterBase || mode == ShouldFilterBaseAndValue)
             done.append(branchIfNotCell(owner));
         else
-            jitAssertIsCell(owner);
+            jitAssertIsCell(owner.payloadGPR());
 
         if (mode == ShouldFilterValue || mode == ShouldFilterBaseAndValue)
             done.append(branchIfNotCell(value));
 
         // TODO: We should have a way to add out-of-line slow paths in a encapsulated way i.e. some addSlowPath(lambda)
-        done.append(barrierBranch(vm(), owner, scratch));
+        done.append(barrierBranch(vm(), owner.payloadGPR(), scratch));
         silentSpill(allocator, allocations);
-        callOperationNoExceptionCheck(operationWriteBarrierSlowPath, TrustedImmPtr(&vm()), owner);
+        callOperationNoExceptionCheck(operationWriteBarrierSlowPath, TrustedImmPtr(&vm()), owner.payloadGPR());
         silentFill(allocator);
 
         done.link(this);
@@ -419,7 +419,7 @@ private:
     template<typename Op>
     void emitCompare(const JSInstruction*, RelationalCondition);
     template <typename EmitCompareFunctor>
-    void emitCompareImpl(VirtualRegister op1, GPRReg op1GPR, VirtualRegister op2, GPRReg op2GPR, RelationalCondition, const EmitCompareFunctor&);
+    void emitCompareImpl(VirtualRegister op1, JSValueRegs op1Regs, VirtualRegister op2, JSValueRegs op2Regs, RelationalCondition, const EmitCompareFunctor&);
 
     template<typename Op>
     void emitCompareAndJump(const JSInstruction*, RelationalCondition);
@@ -427,7 +427,7 @@ private:
     template<typename Op, typename SlowOperation>
     void emitCompareSlow(const JSInstruction*, DoubleCondition, SlowOperation, Vector<SlowCaseEntry>::iterator&);
     template<typename SlowOperation>
-    void emitCompareSlowImpl(const auto& allocations, VirtualRegister op1, GPRReg op1GPR, VirtualRegister op2, GPRReg op2GPR, GPRReg dstGPR, SlowOperation, Vector<SlowCaseEntry>::iterator&, const Invocable<void(FPRReg, FPRReg)> auto&);
+    void emitCompareSlowImpl(const auto& allocations, VirtualRegister op1, JSValueRegs op1Regs, VirtualRegister op2, JSValueRegs op2Regs, JSValueRegs dstRegs, SlowOperation, Vector<SlowCaseEntry>::iterator&, const Invocable<void(FPRReg, FPRReg)> auto&);
 
     template<typename Op, typename SlowOperation>
     void emitCompareAndJumpSlow(const JSInstruction*, DoubleCondition, SlowOperation, bool invertOperationResult, Vector<SlowCaseEntry>::iterator&);
@@ -454,15 +454,15 @@ private:
     static MacroAssemblerCodeRef<JITThunkPtrTag> generateOpResolveScopeThunk(VM&);
 
     Vector<RegisterSet> m_liveTempsForSlowPaths;
-    Vector<GPRReg> m_slowPathOperandRegs;
+    Vector<JSValueRegs> m_slowPathOperandRegs;
     unsigned m_currentSlowPathOperandIndex;
-    Vector<JSInstructionStream::Offset, 32> m_jumpTargets;
     unsigned m_currentJumpTargetIndex;
 
     // This is laid out as [ locals, constants, headers, arguments ]
     // FixedVector<Location> m_locations;
     RegisterAllocator<LOLJIT> m_fastAllocator;
     static constexpr GPRReg s_scratch = RegisterAllocator<LOLJIT>::s_scratch;
+    static constexpr JSValueRegs s_scratchRegs = JSValueRegs { s_scratch };
     ReplayRegisterAllocator m_replayAllocator;
     // SimpleRegisterAllocator<GPRBank> m_allocator;
     const JSInstruction* m_currentInstruction;
@@ -470,5 +470,4 @@ private:
 
 } // namespace JSC
 
-#endif // ENABLE(JIT)
-
+#endif

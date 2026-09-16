@@ -98,6 +98,10 @@ public:
         // representation, this tells us what register B3 picked.
         Register,
 
+#if USE(JSVALUE32_64)
+        RegisterPair,
+#endif
+
         // As an input representation, this forces a particular register and states that
         // the register is used late. This means that the register is used after the result
         // is defined (i.e, the result will interfere with this as an input).
@@ -146,7 +150,7 @@ public:
         switch (location.kind()) {
         case Wasm::ValueLocation::Kind::GPRRegister:
             m_kind = Register;
-            u.reg = location.gpr();
+            u.reg = location.jsr().payloadGPR();
             break;
         case Wasm::ValueLocation::Kind::FPRRegister:
             m_kind = Register;
@@ -164,6 +168,16 @@ public:
             ASSERT_NOT_REACHED();
         }
     }
+
+#if USE(JSVALUE32_64)
+    enum OSRValueRepTag { OSRValueRep };
+    ValueRep(OSRValueRepTag, Reg lo, Reg hi)
+    {
+        m_kind = RegisterPair;
+        u.regPair.regLo = lo;
+        u.regPair.regHi = hi;
+    }
+#endif
 #endif // ENABLE(WEBASSEMBLY)
 
     static ValueRep reg(Reg reg)
@@ -240,6 +254,22 @@ public:
     bool isAny() const { return kind() == WarmAny || kind() == ColdAny || kind() == LateColdAny; }
 
     bool isReg() const { return kind() == Register || kind() == LateRegister || kind() == SomeLateRegister; }
+
+#if USE(JSVALUE32_64)
+    bool isRegPair(OSRValueRepTag) const { return kind() == RegisterPair; }
+
+    GPRReg gprLo(OSRValueRepTag) const
+    {
+        ASSERT(isRegPair(OSRValueRep));
+        return u.regPair.regLo.gpr();
+    }
+
+    GPRReg gprHi(OSRValueRepTag) const
+    {
+        ASSERT(isRegPair(OSRValueRep));
+        return u.regPair.regHi.gpr();
+    }
+#endif
 
     Reg reg() const
     {
@@ -320,6 +350,12 @@ private:
         OffsetType offsetFromFP;
         OffsetType offsetFromSP;
         int64_t value;
+
+        struct RegisterPair {
+            Reg regLo;
+            Reg regHi;
+        };
+        RegisterPair regPair;
 
         U()
         {

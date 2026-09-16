@@ -63,6 +63,10 @@ void handleCalleeSaves(Code& code, RegisterSet usedCalleeSaves)
     usedCalleeSaves.filter(code.mutableRegs());
     usedCalleeSaves.exclude(RegisterSet::stackRegisters()); // We don't need to save FP here.
 
+#if CPU(ARM)
+    usedCalleeSaves.add(MacroAssembler::addressTempRegister, IgnoreVectors);
+#endif
+
     auto calleSavesToSave = usedCalleeSaves;
 
     if (!calleSavesToSave.numberOfSetRegisters())

@@ -45,6 +45,8 @@ template<typename BankInfo>
 void marshallCCallArgumentImpl(Vector<Arg>& result, unsigned& argumentCount, Value::OffsetType& stackOffset, Type childType)
 {
     const auto registerCount = cCallArgumentRegisterCount(childType);
+    if constexpr (is32Bit())
+        ASSERT(childType != Int64);
 
     if (argumentCount < BankInfo::numberOfArgumentRegisters) {
         for (unsigned i = 0; i < registerCount; i++)
@@ -53,7 +55,7 @@ void marshallCCallArgumentImpl(Vector<Arg>& result, unsigned& argumentCount, Val
     }
 
     unsigned slotSize, slotAlignment;
-    if (isARM64() && isDarwin()) {
+    if ((isARM64() && isDarwin()) || isARM_THUMB2()) {
         // Arguments are packed to their natural alignment.
         slotSize = bytesForWidth(cCallArgumentRegisterWidth(childType));
 
@@ -108,11 +110,18 @@ size_t cCallResultCount(Code& code, CCallValue* value)
     switch (value->type().kind()) {
     case Void:
         return 0;
+    case Int64:
+        if constexpr (is32Bit())
+            return 2;
+        return 1;
     case Tuple:
         // We only support functions that return each parameter in its own register for now.
         UNUSED_PARAM(code);
         ASSERT(code.proc().resultCount(value->type()) == 2);
-        ASSERT(code.proc().typeAtOffset(value->type(), 0).isInt());
+        if (is32Bit())
+            ASSERT(code.proc().typeAtOffset(value->type(), 0) == pointerType());
+        else
+            ASSERT(code.proc().typeAtOffset(value->type(), 0).isInt());
         ASSERT(code.proc().typeAtOffset(value->type(), 1) == pointerType());
         return 2;
     default:
@@ -120,12 +129,24 @@ size_t cCallResultCount(Code& code, CCallValue* value)
 
     }
 }
+bool cCallArgumentEvenRegisterAlignment(Type type)
+{
+    if (!is32Bit())
+        return false;
+    if (type == Int64)
+        return true;
+    return false;
+}
 
 size_t cCallArgumentRegisterCount(Type type)
 {
     switch (type.kind()) {
     case Void:
         return 0;
+    case Int64:
+        if constexpr (is32Bit())
+            return 2;
+        return 1;
     case Tuple:
         RELEASE_ASSERT_NOT_REACHED();
     default:
@@ -135,6 +156,11 @@ size_t cCallArgumentRegisterCount(Type type)
 
 Width cCallArgumentRegisterWidth(Type type)
 {
+    if constexpr (is32Bit()) {
+        if (type == Int64)
+            return Width32;
+    }
+
     return widthForType(type);
 }
 
@@ -147,6 +173,8 @@ Tmp cCallResult(Code& code, CCallValue* value, unsigned index)
     case Int32:
         return Tmp(GPRInfo::returnValueGPR);
     case Int64:
+        if (is32Bit() && index == 1)
+            return Tmp(GPRInfo::returnValueGPR2);
         return Tmp(GPRInfo::returnValueGPR);
     case Float:
     case Double:
@@ -155,7 +183,10 @@ Tmp cCallResult(Code& code, CCallValue* value, unsigned index)
     case Tuple:
         ASSERT_UNUSED(code, code.proc().resultCount(value->type()) == 2);
         // We only support functions that return each parameter in its own register for now.
-        ASSERT(code.proc().typeAtOffset(value->type(), 0).isInt());
+        if (is32Bit())
+            ASSERT(code.proc().typeAtOffset(value->type(), 0) == registerType());
+        else
+            ASSERT(code.proc().typeAtOffset(value->type(), 0).isInt());
         ASSERT(code.proc().typeAtOffset(value->type(), 1) == registerType());
         return index ? Tmp(GPRInfo::returnValueGPR2) : Tmp(GPRInfo::returnValueGPR);
     case V128:
@@ -182,17 +213,37 @@ Inst buildCCall(Code& code, Value* origin, const Vector<Arg>& arguments)
     return Inst(Patch, origin, WTF::move(args));
 }
 
+#if CPU(ARM_THUMB2)
+Value* ArgumentValueList::makeStitch(B3::BasicBlock*, Value* low, Value* hi) const
+{
+    return block->appendNew<Value>(procedure, Stitch, Origin(), low, hi);
+}
+#endif
+
 Value* ArgumentValueList::makeCCallValue(B3::BasicBlock* block, Type type, Air::Arg arg) const
 {
-    RELEASE_ASSERT(arg.isTmp() && arg.tmp().isReg());
-    Value* val = block->appendNew<ArgumentRegValue>(procedure, Origin(), arg.reg());
-    if (type == Int32)
-        val = block->appendNew<Value>(procedure, Trunc, Origin(), val);
+    if (arg.isTmp() && arg.tmp().isReg()) {
+        Value* val = block->appendNew<ArgumentRegValue>(procedure, Origin(), arg.reg());
+        if constexpr (!is32Bit()) {
+            if (type == Int32)
+                val = block->appendNew<Value>(procedure, Trunc, Origin(), val);
+        }
 
-    if (type == Float)
-        val = block->appendNew<Value>(procedure, Trunc, Origin(), val);
+        if (type == Float)
+            val = block->appendNew<Value>(procedure, Trunc, Origin(), val);
 
-    return val;
+        return val;
+    }
+
+    RELEASE_ASSERT(isARM_THUMB2() && arg.isCallArg());
+
+    return block->appendNew<MemoryValue>(procedure,
+        Load,
+        type,
+        Origin(),
+        block->appendNew<Value>(procedure, FramePointer, Origin()),
+        arg.offset() + static_cast<int32_t>(2 * sizeof(void*))
+    );
 }
 
 Value* ArgumentValueList::makeCCallValue(B3::BasicBlock* block, size_t idx) const
@@ -215,7 +266,11 @@ Value* ArgumentValueList::makeCCallValue(B3::BasicBlock* block, size_t idx) cons
 
     case Int64:
         RELEASE_ASSERT(argCount == sizeof(uint64_t) / sizeof(uintptr_t));
+#if CPU(ARM_THUMB2)
+            return makeStitch(block, makeCCallValue(block, Int32, underlyingArgs[firstUnderlyingArg]), makeCCallValue(block, Int32, underlyingArgs[firstUnderlyingArg + 1]));
+#else
         return makeCCallValue(block, types[idx], underlyingArgs[firstUnderlyingArg]);
+#endif
 
     default:
         RELEASE_ASSERT_NOT_REACHED();
@@ -233,6 +288,15 @@ ArgumentValueList computeCCallArguments(Procedure& procedure, B3::BasicBlock* bl
 
     for (auto type : types) {
         argUnderlyingCounts.append(underlyingArgs.size());
+#if CPU(ARM_THUMB2)
+        if (type == Int64) {
+            if ((gpArgumentCount < 4) && (gpArgumentCount % 2))
+                ++gpArgumentCount;
+            marshallCCallArgument(underlyingArgs, gpArgumentCount, fpArgumentCount, stackOffset, Int32);
+            marshallCCallArgument(underlyingArgs, gpArgumentCount, fpArgumentCount, stackOffset, Int32);
+            continue;
+        }
+#endif
         marshallCCallArgument(underlyingArgs, gpArgumentCount, fpArgumentCount, stackOffset, type);
     }
 
