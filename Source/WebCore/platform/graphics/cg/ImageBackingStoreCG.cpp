@@ -26,6 +26,8 @@
 #include "config.h"
 #include "ImageBackingStore.h"
 
+#include "ColorSpaceCG.h"
+
 namespace WebCore {
 
 static void dataProviderReleaseCallback(void* info, const void*, size_t)
@@ -42,7 +44,7 @@ PlatformImagePtr ImageBackingStore::image() const
     size_t height = size().height();
     size_t bytesPerRow = bytesPerPixel * width;
 
-    auto colorSpace = adoptCF(CGColorSpaceCreateWithName(kCGColorSpaceSRGB));
+    RetainPtr colorSpace = sRGBColorSpaceSingleton();
     auto dataProvider = adoptCF(CGDataProviderCreateWithData(m_pixels.get(), m_pixelsSpan.data(), height * bytesPerRow, dataProviderReleaseCallback));
 
     if (!dataProvider)

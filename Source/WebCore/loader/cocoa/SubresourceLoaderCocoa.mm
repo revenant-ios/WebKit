@@ -38,7 +38,12 @@ namespace WebCore {
 void SubresourceLoader::willCacheResponseAsync(ResourceHandle* handle, NSCachedURLResponse* response, CompletionHandler<void(NSCachedURLResponse *)>&& completionHandler)
 {
     RefPtr resource = m_resource;
+    if (!resource) {
+        return completionHandler(nullptr);
+    }
+#if !defined(WEBKIT_IOS6)
     DiskCacheMonitor::monitorFileBackingStoreCreation(request(), resource->sessionID(), [response _CFCachedURLResponse]);
+#endif
     if (!resource->shouldCacheResponse(response.response))
         return completionHandler(nullptr);
     ResourceLoader::willCacheResponseAsync(handle, response, WTF::move(completionHandler));

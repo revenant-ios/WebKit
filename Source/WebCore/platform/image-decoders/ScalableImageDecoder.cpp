@@ -35,6 +35,9 @@
 #include "PNGImageDecoder.h"
 #include "WEBPImageDecoder.h"
 #endif
+#if PLATFORM(COCOA) && USE(WEBP)
+#include "WEBPImageDecoder.h"
+#endif
 #if USE(AVIF)
 #include "AVIFImageDecoder.h"
 #endif
@@ -93,6 +96,9 @@ static bool matchesCURSignature(std::span<const uint8_t> contents)
     return spanHasPrefix(contents, unsafeMakeSpan("\x00\x00\x02\x00", 4));
 }
 
+#endif
+
+#if !PLATFORM(COCOA) || USE(WEBP)
 static bool matchesWebPSignature(std::span<const uint8_t> contents)
 {
     return spanHasPrefix(contents, "RIFF"_span) && spanHasPrefix(contents.subspan(8), "WEBPVP"_span);
@@ -157,6 +163,11 @@ RefPtr<ScalableImageDecoder> ScalableImageDecoder::create(FragmentedSharedBuffer
     if (matchesBMPSignature(contentsSpan))
         return BMPImageDecoder::create(alphaOption, gammaAndColorProfileOption);
 
+    if (matchesWebPSignature(contentsSpan))
+        return WEBPImageDecoder::create(alphaOption, gammaAndColorProfileOption);
+#endif
+
+#if PLATFORM(COCOA) && USE(WEBP)
     if (matchesWebPSignature(contentsSpan))
         return WEBPImageDecoder::create(alphaOption, gammaAndColorProfileOption);
 #endif
