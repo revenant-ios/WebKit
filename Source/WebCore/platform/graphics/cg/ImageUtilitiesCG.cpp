@@ -24,6 +24,7 @@
  */
 
 #include "config.h"
+#include "DestinationColorSpace.h"
 #include "ImageUtilities.h"
 
 #include "BitmapImage.h"
@@ -343,7 +344,7 @@ RefPtr<SharedBuffer> createIconDataFromBitmaps(Vector<Ref<ShareableBitmap>>&& bi
 
     constexpr auto icoUTI = "com.microsoft.ico"_s;
     RetainPtr cfUTI = icoUTI.createCFString();
-    RetainPtr colorSpace = adoptCF(CGColorSpaceCreateWithName(kCGColorSpaceSRGB));
+    RetainPtr colorSpace = DestinationColorSpace::SRGB().platformColorSpace();
     RetainPtr destinationData = adoptCF(CFDataCreateMutable(0, 0));
     RetainPtr destination = adoptCF(CGImageDestinationCreateWithData(destinationData.get(), cfUTI.get(), bitmaps.size(), nullptr));
 
