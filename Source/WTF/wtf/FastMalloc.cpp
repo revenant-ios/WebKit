@@ -28,6 +28,9 @@
 
 #include <bmalloc/bmalloc.h>
 #include <string.h>
+#if defined(WEBKIT_IOS6) && USE(SYSTEM_MALLOC) && !ENABLE(MALLOC_HEAP_BREAKDOWN)
+#include <malloc/malloc.h>
+#endif
 #include <string_view>
 #include <wtf/Atomics.h>
 #include <wtf/CheckedArithmetic.h>
@@ -338,6 +341,48 @@ bool isFastMallocEnabled()
     return bmalloc::api::isEnabled();
 }
 
+#if defined(WEBKIT_IOS6) && USE(SYSTEM_MALLOC) && !ENABLE(MALLOC_HEAP_BREAKDOWN)
+
+void* fastMalloc(size_t size)
+{
+    ASSERT_IS_WITHIN_LIMIT(size);
+    return systemMallocOrCrash(size);
+}
+
+void* fastZeroedMalloc(size_t size)
+{
+    ASSERT_IS_WITHIN_LIMIT(size);
+    return systemZeroedMallocOrCrash(size);
+}
+
+TryMallocReturnValue tryFastZeroedMalloc(size_t size)
+{
+    FAIL_IF_EXCEEDS_LIMIT(size);
+    return ::calloc(1, size);
+}
+
+void* fastCalloc(size_t numElements, size_t elementSize)
+{
+    ASSERT_IS_WITHIN_LIMIT(numElements * elementSize);
+    void* result = ::calloc(numElements, elementSize);
+    if (!result) [[unlikely]]
+        CRASH();
+    return result;
+}
+
+void* fastRealloc(void* object, size_t size)
+{
+    ASSERT_IS_WITHIN_LIMIT(size);
+    return systemReallocOrCrash(object, size);
+}
+
+void fastFree(void* object)
+{
+    ::free(object);
+}
+
+#else
+
 PRESERVE_MOST void* fastMalloc(size_t size)
 {
     ASSERT_IS_WITHIN_LIMIT(size);
@@ -407,6 +452,33 @@ PRESERVE_MOST void fastFree(void* object)
 #endif
 }
 
+#endif
+
+#if defined(WEBKIT_IOS6) && USE(SYSTEM_MALLOC) && !ENABLE(MALLOC_HEAP_BREAKDOWN)
+
+static bool shouldRoundToMallocGoodSize()
+{
+    static bool enabled = []() -> bool {
+        const char* value = getenv("WEBKIT_IOS6_MALLOC_GOOD_SIZE");
+        return value ? !!atoi(value) : true;
+    }();
+    return enabled;
+}
+
+size_t fastMallocSize(const void* p)
+{
+    return malloc_size(p);
+}
+
+size_t fastMallocGoodSize(size_t size)
+{
+    if (!shouldRoundToMallocGoodSize())
+        return size;
+    return malloc_good_size(size);
+}
+
+#else
+
 void fastFreeCallback(void* object)
 {
     fastFree(object);
@@ -434,6 +506,8 @@ size_t fastMallocGoodSize(size_t size)
 #endif
 }
 
+#endif
+
 PRESERVE_MOST void* fastAlignedMalloc(size_t alignment, size_t size)
 {
     ASSERT_IS_WITHIN_LIMIT(size);
@@ -459,6 +533,94 @@ PRESERVE_MOST void* tryFastAlignedMalloc(size_t alignment, size_t size)
     BPROFILE_TRY_ALLOCATION(NON_JS_CELL, result, size);
     return result;
 }
+
+#if defined(WEBKIT_IOS6) && USE(SYSTEM_MALLOC) && !ENABLE(MALLOC_HEAP_BREAKDOWN)
+
+TryMallocReturnValue tryFastMalloc(size_t size)
+{
+    FAIL_IF_EXCEEDS_LIMIT(size);
+    return ::malloc(size);
+}
+
+TryMallocReturnValue tryFastCalloc(size_t numElements, size_t elementSize)
+{
+    FAIL_IF_EXCEEDS_LIMIT(numElements * elementSize);
+    return ::calloc(numElements, elementSize);
+}
+
+TryMallocReturnValue tryFastRealloc(void* object, size_t newSize)
+{
+    FAIL_IF_EXCEEDS_LIMIT(newSize);
+    return ::realloc(object, newSize);
+}
+
+void* fastCompactMalloc(size_t size)
+{
+    ASSERT_IS_WITHIN_LIMIT(size);
+    return systemMallocOrCrash(size);
+}
+
+void* fastCompactZeroedMalloc(size_t size)
+{
+    ASSERT_IS_WITHIN_LIMIT(size);
+    return systemZeroedMallocOrCrash(size);
+}
+
+TryMallocReturnValue tryFastCompactZeroedMalloc(size_t size)
+{
+    FAIL_IF_EXCEEDS_LIMIT(size);
+    return ::calloc(1, size);
+}
+
+void* fastCompactCalloc(size_t numElements, size_t elementSize)
+{
+    ASSERT_IS_WITHIN_LIMIT(numElements * elementSize);
+    void* result = ::calloc(numElements, elementSize);
+    if (!result) [[unlikely]]
+        CRASH();
+    return result;
+}
+
+void* fastCompactRealloc(void* object, size_t size)
+{
+    ASSERT_IS_WITHIN_LIMIT(size);
+    return systemReallocOrCrash(object, size);
+}
+
+TryMallocReturnValue tryFastCompactMalloc(size_t size)
+{
+    FAIL_IF_EXCEEDS_LIMIT(size);
+    return ::malloc(size);
+}
+
+void* fastCompactAlignedMalloc(size_t alignment, size_t size)
+{
+    ASSERT_IS_WITHIN_LIMIT(size);
+    void* result = bmalloc_aligned_alloc_compat(alignment, size);
+    if (!result) [[unlikely]]
+        CRASH();
+    return result;
+}
+
+void* tryFastCompactAlignedMalloc(size_t alignment, size_t size)
+{
+    FAIL_IF_EXCEEDS_LIMIT(size);
+    return bmalloc_aligned_alloc_compat(alignment, size);
+}
+
+TryMallocReturnValue tryFastCompactCalloc(size_t numElements, size_t elementSize)
+{
+    FAIL_IF_EXCEEDS_LIMIT(numElements * elementSize);
+    return ::calloc(numElements, elementSize);
+}
+
+TryMallocReturnValue tryFastCompactRealloc(void* object, size_t newSize)
+{
+    FAIL_IF_EXCEEDS_LIMIT(newSize);
+    return ::realloc(object, newSize);
+}
+
+#else
 
 PRESERVE_MOST TryMallocReturnValue tryFastMalloc(size_t size)
 {
@@ -599,6 +761,8 @@ TryMallocReturnValue tryFastCompactRealloc(void* object, size_t newSize)
     BPROFILE_ALLOCATION(COMPACTIBLE, result, newSize);
     return result;
 }
+
+#endif
 
 void releaseFastMallocFreeMemoryForThisThread()
 {

@@ -72,6 +72,7 @@ public:
     virtual StringView source() const = 0;
     virtual RefPtr<CachedBytecode> cachedBytecode() const { return nullptr; }
     virtual void cacheBytecode(const BytecodeCacheGenerator&) const { }
+    virtual bool wantsBytecodeCache() const { return false; }
     virtual void updateCache(const UnlinkedFunctionExecutable*, const SourceCode&, CodeSpecializationKind, const UnlinkedFunctionCodeBlock*) const { }
     virtual void commitCachedBytecode() const { }
 

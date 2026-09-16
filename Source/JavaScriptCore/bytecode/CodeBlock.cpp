@@ -49,6 +49,7 @@
 #include "EvalCodeBlock.h"
 #include "FullCodeOrigin.h"
 #include "FunctionCodeBlock.h"
+#include "FunctionExecutable.h"
 #include "FunctionExecutableDump.h"
 #include "GetPutInfo.h"
 #include "InlineCallFrame.h"
@@ -417,7 +418,12 @@ bool CodeBlock::finishCreation(VM& vm, ScriptExecutable* ownerExecutable, Unlink
 
     auto throwScope = DECLARE_THROW_SCOPE(vm);
 
-    if (m_unlinkedCode->wasCompiledWithTypeProfilerOpcodes() || m_unlinkedCode->wasCompiledWithControlFlowProfilerOpcodes())
+#if defined(WEBKIT_IOS6)
+    constexpr bool shouldUpdateFunctionHasExecutedCache = false;
+#else
+    const bool shouldUpdateFunctionHasExecutedCache = m_unlinkedCode->wasCompiledWithTypeProfilerOpcodes() || m_unlinkedCode->wasCompiledWithControlFlowProfilerOpcodes();
+#endif
+    if (shouldUpdateFunctionHasExecutedCache)
         vm.functionHasExecutedCache()->removeUnexecutedRange(ownerExecutable->sourceID(), ownerExecutable->typeProfilingStartOffset(), ownerExecutable->typeProfilingEndOffset());
 
     ScriptExecutable* topLevelExecutable = ownerExecutable->topLevelExecutable();
@@ -439,7 +445,6 @@ bool CodeBlock::finishCreation(VM& vm, ScriptExecutable* ownerExecutable, Unlink
         replaceConstant(VirtualRegister(unlinkedModuleProgramCodeBlock->moduleEnvironmentSymbolTableConstantRegisterOffset()), clonedSymbolTable);
     }
 
-    bool shouldUpdateFunctionHasExecutedCache = m_unlinkedCode->wasCompiledWithTypeProfilerOpcodes() || m_unlinkedCode->wasCompiledWithControlFlowProfilerOpcodes();
     m_functionDecls = FixedVector<WriteBarrier<FunctionExecutable>>(unlinkedCodeBlock->numberOfFunctionDecls());
     for (size_t count = unlinkedCodeBlock->numberOfFunctionDecls(), i = 0; i < count; ++i) {
         UnlinkedFunctionExecutable* unlinkedExecutable = unlinkedCodeBlock->functionDecl(i);
@@ -661,7 +666,7 @@ bool CodeBlock::finishCreation(VM& vm, ScriptExecutable* ownerExecutable, Unlink
                     // these captured variables as non-constant, matching ClosureVar semantics.
                     if (metadata.m_watchpointSet
                         && ownerExecutable->isFunctionExecutable()
-                        && isGeneratorOrAsyncFunctionBodyParseMode(uncheckedDowncast<FunctionExecutable>(ownerExecutable)->parseMode())) {
+                        && isGeneratorOrAsyncFunctionBodyParseMode(downcast<FunctionExecutable>(ownerExecutable)->parseMode())) {
                         metadata.m_watchpointSet->invalidate(vm, PutToScopeFireDetail(this, ident));
                     }
                 } else
@@ -793,8 +798,10 @@ bool CodeBlock::finishCreation(VM& vm, ScriptExecutable* ownerExecutable, Unlink
 #undef LINK_FIELD
 #undef LINK
 
+#if !defined(WEBKIT_IOS6)
     if (m_unlinkedCode->wasCompiledWithControlFlowProfilerOpcodes())
         insertBasicBlockBoundariesForControlFlowProfiler();
+#endif
 
     if (Options::dumpGeneratedBytecodes())
         dumpBytecode();
@@ -1235,34 +1242,21 @@ DEFINE_VISIT_CHILDREN(CodeBlock);
 template<typename Visitor>
 void CodeBlock::visitChildren(Visitor& visitor)
 {
-    {
-        ConcurrentJSLocker locker(m_lock);
+    ConcurrentJSLocker locker(m_lock);
 
-        // In CodeBlock::shouldVisitStrongly() we may have decided to skip visiting this
-        // codeBlock. However, if we end up visiting it anyway due to other references,
-        // we can clear this flag and allow the verifier GC to visit it as well.
-        m_visitChildrenSkippedDueToOldAge = false;
-        if (CodeBlock* otherBlock = specialOSREntryBlockOrNull())
-            visitor.appendUnbarriered(otherBlock);
+    m_visitChildrenSkippedDueToOldAge = false;
+    if (CodeBlock* otherBlock = specialOSREntryBlockOrNull())
+        visitor.appendUnbarriered(otherBlock);
 
-        size_t extraMemory = 0;
-        if (m_metadata)
-            extraMemory += m_metadata->sizeInBytesForGC();
-        if (m_jitCode && !m_jitCode->isShared())
-            extraMemory += m_jitCode->size();
-        visitor.reportExtraMemoryVisited(extraMemory);
+    size_t extraMemory = 0;
+    if (m_metadata)
+        extraMemory += m_metadata->sizeInBytesForGC();
+    if (m_jitCode && !m_jitCode->isShared())
+        extraMemory += m_jitCode->size();
+    visitor.reportExtraMemoryVisited(extraMemory);
 
-        stronglyVisitStrongReferences(locker, visitor);
-        stronglyVisitWeakReferences(locker, visitor);
-    }
-
-    // Update profiles from concurrent markers to reduce the cost of update at the GC end phase as its execution is serialized.
-    if constexpr (std::is_same_v<Visitor, SlotVisitor>) {
-        if (visitor.isFirstVisit() && JITCode::isBaselineCode(jitType())) {
-            updateAllNonLazyValueProfilePredictions();
-            updateAllLazyValueProfilePredictions();
-        }
-    }
+    stronglyVisitStrongReferences(locker, visitor);
+    stronglyVisitWeakReferences(locker, visitor);
     
     Heap::CodeBlockSpaceAndSet::setFor(*subspace()).add(this);
 }
@@ -2253,8 +2247,13 @@ bool CodeBlock::hasOpDebugForLineAndColumn(unsigned line, std::optional<unsigned
 
 void CodeBlock::shrinkToFit(const ConcurrentJSLocker&, ShrinkMode shrinkMode)
 {
+#if USE(JSVALUE32_64)
+    if (shrinkMode == ShrinkMode::EarlyShrink)
+        m_constantRegisters.shrinkToFit();
+#else
     UNUSED_PARAM(shrinkMode);
     m_constantRegisters.shrinkToFit();
+#endif
 }
 
 void CodeBlock::linkIncomingCall(JSCell* caller, CallLinkInfoBase* incoming)

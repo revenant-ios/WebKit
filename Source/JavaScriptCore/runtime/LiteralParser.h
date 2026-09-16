@@ -295,6 +295,7 @@ private:
     JSValue parse(VM&, ParserState, JSONRanges*);
 
     JSValue parsePrimitiveValue(VM&);
+    NEVER_INLINE JSValue parsePrimitiveValueError();
 
     JSArray* materializeArray(VM&, unsigned stackBase);
 

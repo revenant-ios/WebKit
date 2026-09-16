@@ -202,8 +202,8 @@ void linkPolymorphicCall(VM& vm, JSCell* owner, CallFrame* callFrame, CallLinkIn
         JSCell* caseValue = nullptr;
         if (isClosureCall) {
             caseValue = variant.executable();
-            // FIXME: We could add a fast path for InternalFunction with closure call.
-            // https://bugs.webkit.org/show_bug.cgi?id=179311
+            if (!caseValue)
+                caseValue = variant.internalFunction();
             if (!caseValue)
                 continue;
         } else {
@@ -597,7 +597,7 @@ static InlineCacheAction tryCacheGetBy(JSGlobalObject* globalObject, CodeBlock* 
 
             RefPtr<PolyProtoAccessChain> prototypeAccessChain;
 
-            PropertyOffset offset = slot.isUnset() || slot.isCustom() ? invalidOffset : slot.cachedOffset();
+            PropertyOffset offset = slot.isUnset() ? invalidOffset : slot.cachedOffset();
 
             if (slot.isCustom() && slot.slotBase() == baseValue) {
                 // To cache self customs, we must disallow dictionaries because we
@@ -664,14 +664,6 @@ static InlineCacheAction tryCacheGetBy(JSGlobalObject* globalObject, CodeBlock* 
                     }
                 }
             }
-
-            // Fresh dictionaries were flattened above, but one that has already been flattened once is not
-            // re-flattened and stays a dictionary. A custom with no backing property in the slot base's structure
-            // (invalidOffset, such as one served from a static property table) is shadowed by adding that
-            // property, which on a dictionary happens in place with no structure transition, leaving the
-            // constant custom getter recorded here stale.
-            if (slot.isCacheableCustom() && slot.slotBase()->structure()->isDictionary() && !isValidOffset(slot.cachedOffset()))
-                return GiveUpOnCache;
 
             JSFunction* getter = nullptr;
             if (slot.isCacheableGetter())
@@ -821,6 +813,10 @@ static InlineCacheAction tryCacheArrayGetByVal(JSGlobalObject* globalObject, Cod
             accessType = AccessCase::IndexedProxyObjectLoad;
         else if (isTypedView(base->type())) {
             auto* typedArray = uncheckedDowncast<JSArrayBufferView>(base);
+#if USE(JSVALUE32_64)
+            if (typedArray->isResizableOrGrowableShared())
+                return GiveUpOnCache;
+#endif
             switch (typedArray->type()) {
             case Int8ArrayType:
                 accessType = typedArray->isResizableOrGrowableShared() ? AccessCase::IndexedResizableTypedArrayInt8Load : AccessCase::IndexedTypedArrayInt8Load;
@@ -1046,8 +1042,10 @@ static InlineCacheAction tryCachePutBy(JSGlobalObject* globalObject, CodeBlock* 
         RefPtr<AccessCase> newCase;
 
         if (propertyName == vm.propertyNames->length) {
+#if USE(JSVALUE64)
             if (baseCell->type() == ArrayType)
                 newCase = AccessCase::create(vm, codeBlock, AccessCase::ArrayLengthStore, propertyName);
+#endif
         } else if (propertyName == vm.propertyNames->lastIndex) {
             if (is<RegExpObject>(baseCell))
                 newCase = AccessCase::create(vm, codeBlock, AccessCase::RegExpLastIndexStore, propertyName);
@@ -1212,13 +1210,6 @@ static InlineCacheAction tryCachePutBy(JSGlobalObject* globalObject, CodeBlock* 
                 // function pointer.
                 auto cacheStatus = prepareChainForCaching(globalObject, baseCell, propertyName.uid(), slot.base());
                 if (!cacheStatus)
-                    return GiveUpOnCache;
-
-                // prepareChainForCaching leaves a dictionary that has already been flattened once as a dictionary.
-                // A custom with no backing property in the base's structure (invalidOffset, such as one served from
-                // a static property table) is shadowed by adding that property, which on a dictionary happens in
-                // place with no structure transition, leaving this cache stale.
-                if (!isValidOffset(slot.cachedOffset()) && slot.base()->structure()->isDictionary())
                     return GiveUpOnCache;
 
                 if (slot.base() != baseValue) {
@@ -1396,6 +1387,10 @@ static InlineCacheAction tryCacheArrayPutByVal(JSGlobalObject* globalObject, Cod
             }
         } else if (isTypedView(base->type())) {
             auto* typedArray = uncheckedDowncast<JSArrayBufferView>(base);
+#if USE(JSVALUE32_64)
+            if (typedArray->isResizableOrGrowableShared())
+                return GiveUpOnCache;
+#endif
             switch (typedArray->type()) {
             case Int8ArrayType:
                 accessType = typedArray->isResizableOrGrowableShared() ? AccessCase::IndexedResizableTypedArrayInt8Store : AccessCase::IndexedTypedArrayInt8Store;
@@ -1997,6 +1992,10 @@ static InlineCacheAction tryCacheArrayInByVal(JSGlobalObject* globalObject, Code
             accessType = AccessCase::IndexedProxyObjectIn;
         else if (isTypedView(base->type())) {
             auto* typedArray = uncheckedDowncast<JSArrayBufferView>(base);
+#if USE(JSVALUE32_64)
+            if (typedArray->isResizableOrGrowableShared())
+                return GiveUpOnCache;
+#endif
             switch (typedArray->type()) {
             case Int8ArrayType:
                 accessType = typedArray->isResizableOrGrowableShared() ? AccessCase::IndexedResizableTypedArrayInt8In : AccessCase::IndexedTypedArrayInt8In;

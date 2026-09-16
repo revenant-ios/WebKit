@@ -39,6 +39,10 @@ WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
 WTF_ALLOW_UNSAFE_BUFFER_USAGE_END
 #endif
 
+#if defined(WEBKIT_IOS6)
+#include "Ios6BlockReservationPool.h"
+#endif
+
 namespace JSC {
 
 #if !ENABLE(MALLOC_HEAP_BREAKDOWN)
@@ -114,6 +118,10 @@ void* FastMallocAlignedMemoryAllocator::tryAllocateAlignedMemory(size_t alignmen
 {
 #if ENABLE(MALLOC_HEAP_BREAKDOWN)
     return m_heap.memalign(alignment, size, true);
+#elif defined(WEBKIT_IOS6)
+    if (alignment == MarkedBlock::blockSize && size == MarkedBlock::blockSize)
+        return Ios6BlockReservationPool::singleton().tryAllocateBlock();
+    return tryFastCompactAlignedMalloc(alignment, size);
 #else
 
 #if USE(LIBPAS)
@@ -133,6 +141,8 @@ void FastMallocAlignedMemoryAllocator::freeAlignedMemory(void* basePtr)
 {
 #if ENABLE(MALLOC_HEAP_BREAKDOWN)
     return m_heap.free(basePtr);
+#elif defined(WEBKIT_IOS6)
+    Ios6BlockReservationPool::singleton().freeBlock(basePtr);
 #else
     fastFree(basePtr);
 #endif

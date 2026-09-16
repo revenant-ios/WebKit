@@ -45,6 +45,7 @@ class MachineThreads {
     WTF_MAKE_NONCOPYABLE(MachineThreads);
 public:
     MachineThreads();
+    ~MachineThreads();
 
     void gatherConservativeRoots(ConservativeRoots&, JITStubRoutineSet&, CodeBlockSet&, CurrentThreadState*, Thread*);
 
@@ -61,6 +62,9 @@ private:
     bool tryCopyOtherThreadStacks(const AbstractLocker&, void*, size_t capacity, size_t*, Thread&);
 
     Ref<ThreadGroup> m_threadGroup;
+
+    void* m_stackCopyBuffer { nullptr };
+    size_t m_stackCopyCapacity { 0 };
 };
 
 #define DECLARE_AND_COMPUTE_CURRENT_THREAD_STATE(stateName) \
@@ -74,4 +78,3 @@ private:
 int callWithCurrentThreadState(const ScopedLambda<void(CurrentThreadState&)>&);
 
 } // namespace JSC
-

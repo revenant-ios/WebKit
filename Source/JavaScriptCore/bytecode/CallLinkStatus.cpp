@@ -26,6 +26,8 @@
 #include "config.h"
 #include "CallLinkStatus.h"
 
+#include "Options.h"
+
 #include "BytecodeStructs.h"
 #include "CallLinkInfo.h"
 #include "CodeBlock.h"
@@ -186,7 +188,7 @@ CallLinkStatus CallLinkStatus::computeFromCallLinkInfo(
         RELEASE_ASSERT(edges.first().count() >= edges.last().count());
         
         double totalCallsToKnown = 0;
-        double totalCallsToUnknown = 0;
+        double totalCallsToUnknown = callLinkInfo.slowPathCount();
         CallVariantList variants;
         for (size_t i = 0; i < edges.size(); ++i) {
             CallEdge edge = edges[i];
@@ -232,6 +234,9 @@ CallLinkStatus CallLinkStatus::computeFromCallLinkInfo(
         result.m_variants.append(variant);
     }
     
+    result.m_couldTakeSlowPath = !!callLinkInfo.slowPathCount();
+
+
     return result;
 }
 
@@ -444,4 +449,3 @@ void CallLinkStatus::dump(PrintStream& out) const
 }
 
 } // namespace JSC
-

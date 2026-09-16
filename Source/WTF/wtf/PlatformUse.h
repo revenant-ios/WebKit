@@ -127,6 +127,12 @@
 #define USE_ACCELERATE 1
 #endif
 
+#if CPU(REGISTER64)
+#define USE_JSVALUE64 1
+#else
+#define USE_JSVALUE32_64 1
+#endif
+
 // FIXME: this should instead be based on SIZE_MAX == UINT64_MAX
 // But this requires including <cstdint> and Platform.h is included in all kind of weird places, including non-cpp files
 // And in practice CPU(ADDRESS64) is equivalent on all platforms we support (verified by static_asserts in ArrayBuffer.h)
@@ -237,7 +243,7 @@
 #if TSAN_ENABLED
 // bmalloc falls back to the system allocator under ThreadSanitizer.
 #define USE_SYSTEM_MALLOC 1
-#elif OS(DARWIN) && !CPU(ADDRESS64)
+#elif OS(DARWIN) && !CPU(ADDRESS64) && !defined(WEBKIT_IOS6_BMALLOC)
 #define USE_SYSTEM_MALLOC 1
 #else
 #define USE_SYSTEM_MALLOC 0
@@ -395,4 +401,11 @@
 
 #if PLATFORM(IOS) || PLATFORM(VISION)
 #define USE_ITP_TCC_CHECK 1
+#endif
+
+#if defined(WEBKIT_IOS6)
+#undef USE_CORE_IMAGE
+#define USE_CORE_IMAGE 0
+#undef USE_MEDIAPARSERD
+#define USE_MEDIAPARSERD 0
 #endif

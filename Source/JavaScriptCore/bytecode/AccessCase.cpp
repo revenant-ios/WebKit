@@ -224,18 +224,28 @@ RefPtr<AccessCase> AccessCase::createTransition(
     // Skip optimizing the case where we need a realloc, if we don't have
     // enough registers to make it happen.
     if (oldStructure->outOfLineCapacity() != newStructure->outOfLineCapacity()) {
-        // 1 register for value.
-        size_t requiredRegisters = 1; // propertyCache.valueGPR()
+        size_t requiredRegisters = 1;
+#if USE(JSVALUE32_64)
+        ++requiredRegisters;
+#endif
 
         // 1 register for the property.
         ++requiredRegisters;
+#if USE(JSVALUE32_64)
+        if (propertyCache.propertyRegs().tagGPR() != InvalidGPRReg)
+            ++requiredRegisters;
+#endif
 
         // 1 register for the base.
         ++requiredRegisters;
-
-        if (propertyCache.propertyCacheGPR() != InvalidGPRReg)
+#if USE(JSVALUE32_64)
+        if (propertyCache.baseRegs().tagGPR() != InvalidGPRReg)
             ++requiredRegisters;
-        if (propertyCache.arrayProfileGPR() != InvalidGPRReg)
+#endif
+
+        if (propertyCache.m_propertyCacheGPR != InvalidGPRReg)
+            ++requiredRegisters;
+        if (propertyCache.m_arrayProfileGPR != InvalidGPRReg)
             ++requiredRegisters;
 
         // One extra register for scratchGPR
@@ -1399,7 +1409,7 @@ void AccessCase::dump(PrintStream& out) const
     out.print("}"_s);
 }
 
-bool AccessCase::isStillLive(VM& vm) const
+bool AccessCase::reconcileWeakReferencesAtGCEnd(VM& vm) const
 {
     bool isValid = true;
     forEachDependentCell(vm, [&](JSCell* cell) {

@@ -37,7 +37,11 @@ namespace JSC {
 ALWAYS_INLINE JSBigInt* JSValue::asHeapBigInt() const
 {
     ASSERT(isHeapBigIntSlow());
+#if USE(JSVALUE32_64)
+    return reinterpret_cast<JSBigInt*>(u.asBits.payload);
+#else
     SUPPRESS_MEMORY_UNSAFE_CAST return static_cast<JSBigInt*>(u.ptr);
+#endif
 }
 
 } // namespace JSC

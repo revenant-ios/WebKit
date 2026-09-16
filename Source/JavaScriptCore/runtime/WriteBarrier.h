@@ -169,7 +169,11 @@ public:
 
     JSValue get() const
     {
+#if USE(JSVALUE64) || !ENABLE(CONCURRENT_JS)
         return JSValue::decode(m_value);
+#else
+        return JSValue::decodeConcurrent(&m_value);
+#endif
     }
     void clear() { m_value = JSValue::encode(JSValue()); }
     void setUndefined() { m_value = JSValue::encode(jsUndefined()); }
@@ -391,6 +395,9 @@ template<typename T> struct VectorTraits<JSC::WriteBarrier<T>> : public SimpleCl
 
 template<> struct VectorTraits<JSC::WriteBarrier<JSC::Unknown>> : public SimpleClassVectorTraits {
     static_assert(std::is_trivially_destructible<JSC::WriteBarrier<JSC::Unknown>>::value);
+#if USE(JSVALUE32_64)
+    static constexpr bool canInitializeWithMemset = false;
+#endif
     static constexpr bool canCopyWithMemcpy = true;
 };
 

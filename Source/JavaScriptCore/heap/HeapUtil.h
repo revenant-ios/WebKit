@@ -54,8 +54,7 @@ public:
         if (pointer->isPreciseAllocation()) {
             auto& set = heap.objectSpace().preciseAllocationSet();
             ASSERT(set);
-#if !CPU(ADDRESS64)
-            // On 32-bit a cell pointer can be 0xFFFFFFFF (an entry in the call frame), and this
+#if USE(JSVALUE32_64)
             // value clashes with the deletedValue in a set<JSCell*>.
             // FIXME: In this case, the ASSERT(set) above could fail too so this check is too late.
             if (!set->isValidValue(pointer))
@@ -100,4 +99,3 @@ public:
 };
 
 } // namespace JSC
-

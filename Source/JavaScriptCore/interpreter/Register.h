@@ -29,8 +29,8 @@
 #pragma once
 
 #include <JavaScriptCore/EncodedValueDescriptor.h>
-#include <cstddef>
 #include <wtf/TZoneMalloc.h>
+#include <cstddef>
 #include <wtf/VectorTraits.h>
 
 namespace JSC {
@@ -39,6 +39,7 @@ namespace JSC {
 // into one, such as argumentCountIncludingThis together with the CallSiteIndex.
 static constexpr ptrdiff_t LowWordOffset = 0;
 static constexpr ptrdiff_t HighWordOffset = 4;
+
 
     class CallFrame;
     class CodeBlock;
@@ -79,16 +80,29 @@ static constexpr ptrdiff_t HighWordOffset = 4;
         int64_t asanUnsafeUnboxedStrictInt52() const;
         int64_t unboxedInt64() const;
         int64_t asanUnsafeUnboxedInt64() const;
+        bool unboxedBoolean() const;
+#if ENABLE(WEBASSEMBLY) && USE(JSVALUE32_64)
+        float unboxedFloat() const;
+        float asanUnsafeUnboxedFloat() const;
+#endif
         double unboxedDouble() const;
         double asanUnsafeUnboxedDouble() const;
         JSCell* unboxedCell() const;
-        int32_t lowWord() const;
-        int32_t highWord() const;
-        int32_t unsafeHighWord() const;
-        int32_t& lowWord();
-        int32_t& highWord();
+        JSCell* asanUnsafeUnboxedCell() const;
+        int32_t payload() const;
+        int32_t tag() const;
+        int32_t unsafePayload() const;
+        int32_t unsafeTag() const;
+        int32_t& payload();
+        int32_t& tag();
+        int32_t lowWord() const { return payload(); }
+        int32_t highWord() const { return tag(); }
+        int32_t unsafeHighWord() const { return unsafeTag(); }
+        int32_t& lowWord() { return payload(); }
+        int32_t& highWord() { return tag(); }
 
         void* pointer() const;
+        void* asanUnsafePointer() const;
 
         static inline Register withInt(int32_t); // Defined in RegisterInlines.h
 
@@ -100,10 +114,6 @@ static constexpr ptrdiff_t HighWordOffset = 4;
             EncodedValueDescriptor encodedValue;
             double number;
             int64_t integer;
-            struct {
-                int32_t lowWord;
-                int32_t highWord;
-            } words;
         } u;
     };
 
@@ -113,7 +123,7 @@ static constexpr ptrdiff_t HighWordOffset = 4;
 
     ALWAYS_INLINE int32_t Register::unboxedInt32() const
     {
-        return lowWord();
+        return payload();
     }
 
     ALWAYS_INLINE uint32_t Register::unboxedUInt32() const
@@ -123,7 +133,7 @@ static constexpr ptrdiff_t HighWordOffset = 4;
 
     SUPPRESS_ASAN ALWAYS_INLINE int32_t Register::asanUnsafeUnboxedInt32() const
     {
-        return u.words.lowWord;
+        return unsafePayload();
     }
 
     ALWAYS_INLINE int64_t Register::unboxedStrictInt52() const
@@ -146,6 +156,23 @@ static constexpr ptrdiff_t HighWordOffset = 4;
         return u.integer;
     }
 
+    ALWAYS_INLINE bool Register::unboxedBoolean() const
+    {
+        return !!payload();
+    }
+
+#if ENABLE(WEBASSEMBLY) && USE(JSVALUE32_64)
+    ALWAYS_INLINE float Register::unboxedFloat() const
+    {
+        return std::bit_cast<float>(payload());
+    }
+
+    SUPPRESS_ASAN ALWAYS_INLINE float Register::asanUnsafeUnboxedFloat() const
+    {
+        return std::bit_cast<float>(payload());
+    }
+#endif
+
     ALWAYS_INLINE double Register::unboxedDouble() const
     {
         return u.number;
@@ -158,37 +185,68 @@ static constexpr ptrdiff_t HighWordOffset = 4;
 
     ALWAYS_INLINE JSCell* Register::unboxedCell() const
     {
+#if USE(JSVALUE64)
         return u.encodedValue.ptr;
+#else
+        return std::bit_cast<JSCell*>(payload());
+#endif
+    }
+
+    SUPPRESS_ASAN ALWAYS_INLINE JSCell* Register::asanUnsafeUnboxedCell() const
+    {
+#if USE(JSVALUE64)
+        return u.encodedValue.ptr;
+#else
+        return std::bit_cast<JSCell*>(payload());
+#endif
     }
 
     ALWAYS_INLINE void* Register::pointer() const
     {
+#if USE(JSVALUE64)
         return u.encodedValue.ptr;
+#else
+        return std::bit_cast<void*>(payload());
+#endif
     }
 
-    ALWAYS_INLINE int32_t Register::lowWord() const
+    SUPPRESS_ASAN ALWAYS_INLINE void* Register::asanUnsafePointer() const
     {
-        return u.words.lowWord;
+#if USE(JSVALUE64)
+        return u.encodedValue.ptr;
+#else
+        return std::bit_cast<void*>(unsafePayload());
+#endif
     }
 
-    ALWAYS_INLINE int32_t Register::highWord() const
+    ALWAYS_INLINE int32_t Register::payload() const
     {
-        return u.words.highWord;
+        return u.encodedValue.asBits.payload;
     }
 
-    SUPPRESS_ASAN ALWAYS_INLINE int32_t Register::unsafeHighWord() const
+    ALWAYS_INLINE int32_t Register::tag() const
     {
-        return u.words.highWord;
+        return u.encodedValue.asBits.tag;
     }
 
-    ALWAYS_INLINE int32_t& Register::lowWord()
+    SUPPRESS_ASAN ALWAYS_INLINE int32_t Register::unsafePayload() const
     {
-        return u.words.lowWord;
+        return u.encodedValue.asBits.payload;
     }
 
-    ALWAYS_INLINE int32_t& Register::highWord()
+    SUPPRESS_ASAN ALWAYS_INLINE int32_t Register::unsafeTag() const
     {
-        return u.words.highWord;
+        return u.encodedValue.asBits.tag;
+    }
+
+    ALWAYS_INLINE int32_t& Register::payload()
+    {
+        return u.encodedValue.asBits.payload;
+    }
+
+    ALWAYS_INLINE int32_t& Register::tag()
+    {
+        return u.encodedValue.asBits.tag;
     }
 
 } // namespace JSC

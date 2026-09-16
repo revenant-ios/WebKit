@@ -563,15 +563,6 @@ static void scaleJITPolicy()
 static void disableAllSignalHandlerBasedOptions();
 #endif
 
-#if OS(DARWIN) && CPU(ARM64)
-static unsigned numberOfSuperAndPerformanceCores()
-{
-    if (int32_t coresOverride = Options::numberOfSuperAndPerformanceCoresOverride(); coresOverride > 0)
-        return coresOverride;
-    return hwNumberOfCores(CoreCategory::Super) + hwNumberOfCores(CoreCategory::Performance);
-}
-#endif
-
 static void overrideDefaults()
 {
 #if OS(DARWIN)
@@ -587,11 +578,19 @@ static void overrideDefaults()
         Options::concurrentGCMaxHeadroom() = 1.4;
         Options::minimumGCPauseMS() = 1;
         Options::useStochasticMutatorScheduler() = false;
+#if defined(WEBKIT_IOS6)
+        Options::gcIncrementScale() = 1;
+#else
         if (WTF::numberOfProcessorCores() <= 1)
             Options::gcIncrementScale() = 1;
         else
             Options::gcIncrementScale() = 0;
+#endif
     }
+
+#if USE(JSVALUE32_64)
+    Options::maximumVarargsForInlining() = 0;
+#endif
 
 #if OS(DARWIN) && CPU(ARM64)
     {
@@ -633,15 +632,23 @@ static void overrideDefaults()
 #endif
 
 #if PLATFORM(MAC) && CPU(ARM64)
-    // JIT compilation can contribute to thermal load on Apple silicon Macs with few fast cores.
-    constexpr unsigned maxPerformanceCoresForThresholdScaling = 2;
-    if (numberOfSuperAndPerformanceCores() <= maxPerformanceCoresForThresholdScaling) {
-        Options::thresholdForOptimizeAfterWarmUp() *= Options::dfgThresholdScaleForFewPerformanceCores();
-        Options::thresholdForOptimizeAfterLongWarmUp() *= Options::dfgThresholdScaleForFewPerformanceCores();
-        Options::thresholdForOptimizeSoon() *= Options::dfgThresholdScaleForFewPerformanceCores();
-        Options::thresholdForFTLOptimizeAfterWarmUp() *= Options::ftlThresholdScaleForFewPerformanceCores();
-        Options::thresholdForFTLOptimizeSoon() *= Options::ftlThresholdScaleForFewPerformanceCores();
+    constexpr int32_t maxP0CoresForThresholdScaling = 2;
+    if (hwNumberOfP0Cores() <= maxP0CoresForThresholdScaling) {
+        Options::thresholdForOptimizeAfterWarmUp() *= Options::dfgThresholdScaleForLowP0Cores();
+        Options::thresholdForOptimizeAfterLongWarmUp() *= Options::dfgThresholdScaleForLowP0Cores();
+        Options::thresholdForOptimizeSoon() *= Options::dfgThresholdScaleForLowP0Cores();
+        Options::thresholdForFTLOptimizeAfterWarmUp() *= Options::ftlThresholdScaleForLowP0Cores();
+        Options::thresholdForFTLOptimizeSoon() *= Options::ftlThresholdScaleForLowP0Cores();
     }
+#endif
+
+#if OS(LINUX) && CPU(ARM)
+    Options::maximumFunctionForCallInlineCandidateBytecodeCostForDFG() = 77;
+    Options::maximumOptimizationCandidateBytecodeCost() = 42403;
+    Options::maximumFunctionForClosureCallInlineCandidateBytecodeCostForDFG() = 68;
+    Options::maximumInliningCallerBytecodeCost() = 9912;
+    Options::maximumInliningDepth() = 8;
+    Options::maximumInliningRecursion() = 3;
 #endif
 
 #if USE(MEMORY_FOOTPRINT_API)
@@ -841,7 +848,9 @@ void Options::notifyOptionsChanged()
     Options::forceUnlinkedDFG() = false;
     Options::useWasmSIMD() = false;
     Options::useWasmIPInt() = false;
+#if !CPU(ARM_THUMB2)
     Options::useBBQJIT() = false;
+#endif
 #endif
 
 #if !CPU(ARM64)
@@ -862,6 +871,11 @@ void Options::notifyOptionsChanged()
 
     if (!Options::useWasmIPInt())
         Options::thresholdForBBQOptimizeAfterWarmUp() = 0; // Trigger immediate BBQ tier up.
+
+#if CPU(ARM_THUMB2)
+    if (Options::useWasm() && !Options::useBBQJIT())
+        Options::useWasm() = false;
+#endif
 
 #if ENABLE(WEBASSEMBLY)
 #if CPU(ARM64)
@@ -1380,7 +1394,7 @@ void Options::dumpAllOptions(DumpLevel level, ASCIILiteral title)
 {
     StringBuilder builder;
     dumpAllOptions(builder, level, title, { }, "   "_s, "\n"_s, DumpDefaults);
-    dataLog(builder.toString());
+    dataLog(builder.toString().utf8().data());
 }
 
 void Options::dumpOption(StringBuilder& builder, DumpLevel level, Options::ID id,

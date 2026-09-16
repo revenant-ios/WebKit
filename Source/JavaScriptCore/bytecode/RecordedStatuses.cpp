@@ -129,26 +129,26 @@ void RecordedStatuses::reconcileWeakReferencesWithoutDeleting(VM& vm)
     // some compiler thread that points to the statuses. That thread is stopped at a safepoint so
     // it's OK to edit its data structure, but it's not OK to delete them. Hence we don't remove
     // anything from the vector or delete the unique_ptrs.
-
-    auto reconcile = [&] (auto& vector) {
+    
+    auto finalize = [&] (auto& vector) {
         for (auto& pair : vector) {
             if (!pair.second->isStillLive(vm))
                 *pair.second = { };
         }
     };
-    forEachVector(reconcile);
+    forEachVector(finalize);
 }
 
 void RecordedStatuses::reconcileWeakReferences(VM& vm)
 {
-    auto reconcile = [&] (auto& vector) {
+    auto finalize = [&] (auto& vector) {
         vector.removeAllMatching(
             [&] (auto& pair) -> bool {
                 return !*pair.second || !pair.second->isStillLive(vm);
             });
         vector.shrinkToFit();
     };
-    forEachVector(reconcile);
+    forEachVector(finalize);
 }
 
 void RecordedStatuses::shrinkToFit()
@@ -157,4 +157,3 @@ void RecordedStatuses::shrinkToFit()
 }
 
 } // namespace JSC
-

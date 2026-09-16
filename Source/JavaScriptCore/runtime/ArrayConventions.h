@@ -23,6 +23,7 @@
 #include <JavaScriptCore/IndexingHeader.h>
 #include <JavaScriptCore/PureNaN.h>
 #include <JavaScriptCore/WriteBarrier.h>
+#include <string.h>
 
 WTF_ALLOW_UNSAFE_BUFFER_USAGE_BEGIN
 
@@ -65,9 +66,11 @@ namespace JSC {
 // could probably make this smaller (it's large because it used to be conflated with
 // MIN_ARRAY_STORAGE_CONSTRUCTION_LENGTH).
 #define MIN_SPARSE_ARRAY_INDEX 100000U
-// If you try to allocate a contiguous array larger than this, then we will allocate an ArrayStorage
-// array instead. We allow for an array that occupies 1GB of VM.
+#if defined(WEBKIT_IOS6)
+#define MIN_ARRAY_STORAGE_CONSTRUCTION_LENGTH (8 * 1024 * 1024 / 8)
+#else
 #define MIN_ARRAY_STORAGE_CONSTRUCTION_LENGTH (1024 * 1024 * 1024 / 8)
+#endif
 #define MAX_STORAGE_VECTOR_INDEX (MAX_STORAGE_VECTOR_LENGTH - 1)
 // 0xFFFFFFFF is a bit weird -- is not an array index even though it's an integer.
 #define MAX_ARRAY_INDEX 0xFFFFFFFEU
@@ -118,31 +121,74 @@ inline IndexingHeader baseIndexingHeaderForArrayStorage(unsigned length)
     return indexingHeaderForArrayStorage(length, BASE_ARRAY_STORAGE_VECTOR_LEN);
 }
 
+#if USE(JSVALUE64)
 JS_EXPORT_PRIVATE void clearArrayMemset(WriteBarrier<Unknown>* base, unsigned count);
 JS_EXPORT_PRIVATE void clearArrayMemset(double* base, unsigned count);
+#endif
 
 ALWAYS_INLINE void clearArray(WriteBarrier<Unknown>* base, unsigned count)
 {
+#if USE(JSVALUE64)
     const unsigned minCountForMemset = 100;
     if (count >= minCountForMemset) {
         clearArrayMemset(base, count);
         return;
     }
-    
-    for (unsigned i = count; i--;)
+#elif OS(DARWIN)
+    const unsigned minCountForMemset = 12;
+    if (count >= minCountForMemset) {
+        WriteBarrier<Unknown> hole;
+        static_assert(sizeof(WriteBarrier<Unknown>) == sizeof(uint64_t));
+        memset_pattern8(static_cast<void*>(base), &hole, sizeof(WriteBarrier<Unknown>) * static_cast<size_t>(count));
+        return;
+    }
+#endif
+
+    for (unsigned i = 0; i < count; ++i)
         base[i].clear();
 }
 
 ALWAYS_INLINE void clearArray(double* base, unsigned count)
 {
+#if USE(JSVALUE64)
     const unsigned minCountForMemset = 100;
     if (count >= minCountForMemset) {
         clearArrayMemset(base, count);
         return;
     }
-    
-    for (unsigned i = count; i--;)
+#elif OS(DARWIN)
+    const unsigned minCountForMemset = 12;
+    if (count >= minCountForMemset) {
+        constexpr double pattern = PNaN;
+        memset_pattern8(static_cast<void*>(base), &pattern, sizeof(double) * static_cast<size_t>(count));
+        return;
+    }
+#endif
+
+    for (unsigned i = 0; i < count; ++i)
         base[i] = PNaN;
+}
+
+ALWAYS_INLINE void fillArrayWithUndefined(WriteBarrier<Unknown>* base, unsigned count)
+{
+#if OS(DARWIN)
+    const unsigned minCountForMemset = 12;
+    if (count >= minCountForMemset) {
+        WriteBarrier<Unknown> undefinedValue;
+        undefinedValue.setUndefined();
+        static_assert(sizeof(WriteBarrier<Unknown>) == sizeof(uint64_t));
+        memset_pattern8(static_cast<void*>(base), &undefinedValue, sizeof(WriteBarrier<Unknown>) * static_cast<size_t>(count));
+        return;
+    }
+#endif
+
+    for (unsigned i = 0; i < count; ++i)
+        base[i].setUndefined();
+}
+
+ALWAYS_INLINE JSValue loadElementUnordered(const WriteBarrier<Unknown>& element)
+{
+    return *element.slot();
 }
 
 } // namespace JSC

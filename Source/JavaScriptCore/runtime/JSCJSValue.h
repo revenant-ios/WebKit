@@ -27,6 +27,7 @@
 #include <JavaScriptCore/PureNaN.h>
 #include <atomic>
 #include <cmath>
+#include <wtf/Atomics.h>
 #include <wtf/Forward.h>
 #include <wtf/HashFunctions.h>
 #include <wtf/HashTraits.h>
@@ -85,6 +86,17 @@ struct CallData;
 inline void updateEncodedJSValueConcurrent(EncodedJSValue&, EncodedJSValue);
 inline void clearEncodedJSValueConcurrent(EncodedJSValue&);
 
+#if USE(JSVALUE64)
+#define CellPayloadOffset 0
+#else
+#define CellPayloadOffset PayloadOffset
+#endif
+
+enum WhichValueWord {
+    TagWord,
+    PayloadWord
+};
+
 inline int64_t tryConvertToInt52(double);
 inline bool isInt52(double);
 
@@ -120,12 +132,28 @@ class JSValue {
 #endif
 
 public:
+#if USE(JSVALUE32_64)
+    static constexpr uint32_t Int32Tag =        0xffffffff;
+    static constexpr uint32_t BooleanTag =      0xfffffffe;
+    static constexpr uint32_t NullTag =         0xfffffffd;
+    static constexpr uint32_t UndefinedTag =    0xfffffffc;
+    static constexpr uint32_t CellTag =         0xfffffffb;
+    static constexpr uint32_t NativeCalleeTag = 0xfffffffa;
+    static constexpr uint32_t EmptyValueTag =   0xfffffff9;
+    static constexpr uint32_t DeletedValueTag = 0xfffffff8;
+    static constexpr uint32_t InvalidTag      = 0xfffffff7;
+
+    static constexpr uint32_t LowestTag =  InvalidTag;
+#endif
+
     static EncodedJSValue encode(JSValue);
     static JSValue decode(EncodedJSValue);
 
-    /* Read a JSValue from storage not owned by this thread. Equivalent to
-     * JSValue::decode(*ptr). */
+#if USE(JSVALUE64) || !ENABLE(CONCURRENT_JS)
     static JSValue decodeConcurrent(const EncodedJSValue*);
+#else
+    static JSValue decodeConcurrent(const volatile EncodedJSValue*);
+#endif
 
     enum JSNullTag { JSNull };
     enum JSUndefinedTag { JSUndefined };
@@ -136,6 +164,9 @@ public:
     enum EncodeAsBigInt32Tag { EncodeAsBigInt32 };
 #endif
     enum EncodeAsDoubleTag { EncodeAsDouble };
+#if ENABLE(WEBASSEMBLY) && USE(JSVALUE32_64)
+    enum EncodeAsUnboxedFloatTag { EncodeAsUnboxedFloat };
+#endif
 
     JSValue();
     JSValue(JSNullTag);
@@ -146,6 +177,9 @@ public:
     JSValue(const JSCell* ptr);
 #if USE(BIGINT32)
     JSValue(EncodeAsBigInt32Tag, int32_t);
+#endif
+#if ENABLE(WEBASSEMBLY) && USE(JSVALUE32_64)
+    JSValue(EncodeAsUnboxedFloatTag, float);
 #endif
 
     // Numbers
@@ -281,7 +315,6 @@ public:
 
     template<typename T, typename PropertyNameType>
     inline T getAs(JSGlobalObject*, PropertyNameType) const; // Defined in JSCJSValuePropertyInlines.h
-
     template<bool debugLLIntGetById = false>
     inline bool getPropertySlot(JSGlobalObject*, PropertyName, PropertySlot&) const; // Defined in JSCJSValuePropertyInlines.h
     template<typename CallbackWhenNoException> inline typename std::invoke_result<CallbackWhenNoException, bool, PropertySlot&>::type getPropertySlot(JSGlobalObject*, PropertyName, CallbackWhenNoException) const; // Defined in JSCJSValuePropertyInlines.h
@@ -324,64 +357,16 @@ public:
     static constexpr const int64_t notInt52 = static_cast<int64_t>(1) << numberOfInt52Bits;
     static constexpr const unsigned int52ShiftAmount = 12;
 
-    /*
-     * We use a NaN-encoded form for immediates.
-     *
-     * The encoding makes use of unused NaN space in the IEEE754 representation.  Any value
-     * with the top 13 bits set represents a QNaN (with the sign bit set).  QNaN values
-     * can encode a 51-bit payload.  Hardware produced and C-library payloads typically
-     * have a payload of zero.  We assume that non-zero payloads are available to encode
-     * pointer and integer values.  Since any 64-bit bit pattern where the top 15 bits are
-     * all set represents a NaN with a non-zero payload, we can use this space in the NaN
-     * ranges to encode other values (however there are also other ranges of NaN space that
-     * could have been selected).
-     *
-     * This range of NaN space is represented by 64-bit numbers beginning with the 15-bit
-     * hex patterns 0xFFFC and 0xFFFE - we rely on the fact that no valid double-precision
-     * numbers will fall in these ranges.
-     *
-     * The top 15-bits denote the type of the encoded JSValue:
-     *
-     *     Pointer {  0000:PPPP:PPPP:PPPP
-     *              / 0002:****:****:****
-     *     Double  {         ...
-     *              \ FFFC:****:****:****
-     *     Integer {  FFFE:0000:IIII:IIII
-     *
-     * The scheme we have implemented encodes double precision values by performing a
-     * 64-bit integer addition of the value 2^49 to the number. After this manipulation
-     * no encoded double-precision value will begin with the pattern 0x0000 or 0xFFFE.
-     * Values must be decoded by reversing this operation before subsequent floating point
-     * operations may be peformed.
-     *
-     * 32-bit signed integers are marked with the 16-bit tag 0xFFFE.
-     *
-     * The tag 0x0000 denotes a pointer, or another form of tagged immediate. Boolean,
-     * null and undefined values are represented by specific, invalid pointer values:
-     *
-     *     False:     0x06
-     *     True:      0x07
-     *     Undefined: 0x0a
-     *     Null:      0x02
-     *
-     * These values have the following properties:
-     * - Bit 1 (0-indexed) is set (OtherTag) for all four values, allowing real pointers to be
-     *   quickly distinguished from all immediate values, including these invalid pointers.
-     * - With bit 3 (0-indexed) masked out (UndefinedTag), Undefined and Null share the
-     *   same value, allowing null & undefined to be quickly detected.
-     *
-     * No valid JSValue will have the bit pattern 0x0, this is used to represent array
-     * holes, and as a C++ 'no value' result (e.g. JSValue() has an internal value of 0).
-     *
-     * When USE(BIGINT32), we have a special representation for BigInts that are small (32-bit at most):
-     *      0000:XXXX:XXXX:0012
-     * This representation works because of the following things:
-     * - It cannot be confused with a Double or Integer thanks to the top bits
-     * - It cannot be confused with a pointer to a Cell, thanks to bit 1 which is set to true
-     * - It cannot be confused with a pointer to wasm thanks to bit 0 which is set to false
-     * - It cannot be confused with true/false because bit 2 is set to false
-     * - It cannot be confused for null/undefined because bit 4 is set to true
-     */
+    static constexpr ptrdiff_t offsetOfPayload() { return OBJECT_OFFSETOF(JSValue, u.asBits.payload); }
+    static constexpr ptrdiff_t offsetOfTag() { return OBJECT_OFFSETOF(JSValue, u.asBits.tag); }
+
+#if USE(JSVALUE32_64)
+    uint32_t tag() const;
+    int32_t payload() const;
+
+    explicit JSValue(int32_t tag, int32_t payload);
+
+#elif USE(JSVALUE64)
 
     // This value is 2^49, used to encode doubles such that the encoded value will begin
     // with a 15-bit pattern within the range 0x0002..0xFFFC.
@@ -442,6 +427,7 @@ public:
     // OtherTag. The other tests also trivially fail, since it won't be a number,
     // and it won't be equal to null, undefined, true, or false. The isBoolean() predicate
     // will fail because we won't have BoolTag set.
+#endif
 
 private:
     template <class T> JSValue(WriteBarrierBase<T, WriteBarrierTraitsSelect<T>>);
@@ -459,6 +445,25 @@ private:
     EncodedValueDescriptor u;
 };
 
+#if USE(JSVALUE32_64)
+struct JSOrderedHashTableTraits {
+    ALWAYS_INLINE static void set(JSValue* value, uint32_t number)
+    {
+        value->u.asBits.tag = JSValue::Int32Tag;
+        value->u.asBits.payload = number;
+    }
+    ALWAYS_INLINE static void increment(JSValue* value)
+    {
+        ASSERT(value->isInt32());
+        value->u.asBits.payload++;
+    }
+    ALWAYS_INLINE static void decrement(JSValue* value)
+    {
+        ASSERT(value->isInt32());
+        value->u.asBits.payload--;
+    }
+};
+#else
 struct JSOrderedHashTableTraits {
     ALWAYS_INLINE static void set(JSValue* value, uint32_t number)
     {
@@ -475,13 +480,23 @@ struct JSOrderedHashTableTraits {
         value->u.asInt64--;
     }
 };
+#endif
 
 typedef IntHash<EncodedJSValue> EncodedJSValueHash;
 
+#if USE(JSVALUE32_64)
+struct EncodedJSValueHashTraits : HashTraits<EncodedJSValue> {
+    static constexpr bool emptyValueIsZero = false;
+    static EncodedJSValue emptyValue() { return JSValue::encode(JSValue()); }
+    static void constructDeletedValue(EncodedJSValue& slot) { slot = JSValue::encode(JSValue(JSValue::HashTableDeletedValue)); }
+    static bool isDeletedValue(EncodedJSValue value) { return value == JSValue::encode(JSValue(JSValue::HashTableDeletedValue)); }
+};
+#else
 struct EncodedJSValueHashTraits : HashTraits<EncodedJSValue> {
     static void constructDeletedValue(EncodedJSValue& slot) { slot = JSValue::encode(JSValue(JSValue::HashTableDeletedValue)); }
     static bool isDeletedValue(EncodedJSValue value) { return value == JSValue::encode(JSValue(JSValue::HashTableDeletedValue)); }
 };
+#endif
 
 typedef std::pair<EncodedJSValue, SourceCodeRepresentation> EncodedJSValueWithRepresentation;
 
@@ -529,6 +544,13 @@ inline JSValue jsBoolean(bool b)
 ALWAYS_INLINE JSValue jsBigInt32(int32_t intValue)
 {
     return JSValue(JSValue::EncodeAsBigInt32, intValue);
+}
+#endif
+
+#if ENABLE(WEBASSEMBLY) && USE(JSVALUE32_64)
+ALWAYS_INLINE JSValue wasmUnboxedFloat(float f)
+{
+    return JSValue(JSValue::EncodeAsUnboxedFloat, f);
 }
 #endif
 
@@ -613,6 +635,198 @@ inline JSValue JSValue::decode(EncodedJSValue encodedJSValue)
     v.u.asInt64 = encodedJSValue;
     return v;
 }
+
+#if USE(JSVALUE32_64)
+inline JSValue::JSValue()
+{
+    u.asBits.tag = EmptyValueTag;
+    u.asBits.payload = 0;
+}
+
+inline JSValue::JSValue(JSNullTag)
+{
+    u.asBits.tag = NullTag;
+    u.asBits.payload = 0;
+}
+
+inline JSValue::JSValue(JSUndefinedTag)
+{
+    u.asBits.tag = UndefinedTag;
+    u.asBits.payload = 0;
+}
+
+inline JSValue::JSValue(JSTrueTag)
+{
+    u.asBits.tag = BooleanTag;
+    u.asBits.payload = 1;
+}
+
+inline JSValue::JSValue(JSFalseTag)
+{
+    u.asBits.tag = BooleanTag;
+    u.asBits.payload = 0;
+}
+
+inline JSValue::JSValue(HashTableDeletedValueTag)
+{
+    u.asBits.tag = DeletedValueTag;
+    u.asBits.payload = 0;
+}
+
+inline JSValue::JSValue(JSCell* ptr)
+{
+    if (ptr)
+        u.asBits.tag = CellTag;
+    else
+        u.asBits.tag = EmptyValueTag;
+    u.asBits.payload = reinterpret_cast<int32_t>(ptr);
+}
+
+inline JSValue::JSValue(const JSCell* ptr)
+{
+    if (ptr)
+        u.asBits.tag = CellTag;
+    else
+        u.asBits.tag = EmptyValueTag;
+    u.asBits.payload = reinterpret_cast<int32_t>(const_cast<JSCell*>(ptr));
+}
+
+inline JSValue::operator bool() const
+{
+    ASSERT(tag() != DeletedValueTag);
+    return tag() != EmptyValueTag;
+}
+
+inline int64_t reinterpretDoubleToInt64(double value)
+{
+    return std::bit_cast<int64_t>(value);
+}
+inline double reinterpretInt64ToDouble(int64_t value)
+{
+    return std::bit_cast<double>(value);
+}
+
+inline bool JSValue::operator==(const JSValue& other) const
+{
+    return u.asInt64 == other.u.asInt64;
+}
+
+inline bool JSValue::isEmpty() const
+{
+    return tag() == EmptyValueTag;
+}
+
+inline bool JSValue::isUndefined() const
+{
+    return tag() == UndefinedTag;
+}
+
+inline bool JSValue::isNull() const
+{
+    return tag() == NullTag;
+}
+
+inline bool JSValue::isUndefinedOrNull() const
+{
+#if USE(JSVALUE32_64)
+    return (tag() & ~1) == UndefinedTag;
+#else
+    return isUndefined() || isNull();
+#endif
+}
+
+inline bool JSValue::isCell() const
+{
+    return tag() == CellTag;
+}
+
+inline bool JSValue::isInt32() const
+{
+    return tag() == Int32Tag;
+}
+
+inline bool JSValue::isDouble() const
+{
+    return tag() < LowestTag;
+}
+
+inline bool JSValue::isTrue() const
+{
+    return tag() == BooleanTag && payload();
+}
+
+inline bool JSValue::isFalse() const
+{
+    return tag() == BooleanTag && !payload();
+}
+
+inline uint32_t JSValue::tag() const
+{
+    return u.asBits.tag;
+}
+
+inline int32_t JSValue::payload() const
+{
+    return u.asBits.payload;
+}
+
+inline int32_t JSValue::asInt32() const
+{
+    ASSERT(isInt32());
+    return u.asBits.payload;
+}
+
+inline double JSValue::asDouble() const
+{
+    ASSERT(isDouble());
+    return u.asDouble;
+}
+
+ALWAYS_INLINE JSCell* JSValue::asCell() const
+{
+    ASSERT(isCell());
+    return reinterpret_cast<JSCell*>(u.asBits.payload);
+}
+
+ALWAYS_INLINE JSValue::JSValue(EncodeAsDoubleTag, double d)
+{
+    ASSERT(!isImpureNaN(d));
+    u.asDouble = d;
+}
+
+inline JSValue::JSValue(int i)
+{
+    u.asBits.tag = Int32Tag;
+    u.asBits.payload = i;
+}
+
+inline JSValue::JSValue(int32_t tag, int32_t payload)
+{
+    u.asBits.tag = tag;
+    u.asBits.payload = payload;
+}
+
+inline bool JSValue::isNumber() const
+{
+#if USE(JSVALUE32_64)
+    return static_cast<uint32_t>(tag() - LowestTag) > static_cast<uint32_t>(BooleanTag - LowestTag);
+#else
+    return isInt32() || isDouble();
+#endif
+}
+
+inline bool JSValue::isBoolean() const
+{
+    return tag() == BooleanTag;
+}
+
+inline bool JSValue::asBoolean() const
+{
+    ASSERT(isBoolean());
+    return payload();
+}
+
+#else
 
 // 0x0 can never occur naturally because it has a tag of 00, indicating a pointer value, but a payload of 0x0, which is in the (invalid) zero page.
 inline JSValue::JSValue()
@@ -729,15 +943,6 @@ inline bool JSValue::isInt32() const
     return (u.asInt64 & NumberTag) == NumberTag;
 }
 
-inline int64_t reinterpretDoubleToInt64(double value)
-{
-    return std::bit_cast<int64_t>(value);
-}
-inline double reinterpretInt64ToDouble(int64_t value)
-{
-    return std::bit_cast<double>(value);
-}
-
 ALWAYS_INLINE JSValue::JSValue(EncodeAsDoubleTag, double d)
 {
     ASSERT(!isImpureNaN(d));
@@ -766,6 +971,7 @@ ALWAYS_INLINE JSCell* JSValue::asCell() const
     return u.ptr;
 }
 
+#endif
 
 #if USE(BIGINT32)
 inline JSValue::JSValue(EncodeAsBigInt32Tag, int32_t value)
@@ -775,6 +981,13 @@ inline JSValue::JSValue(EncodeAsBigInt32Tag, int32_t value)
     u.asInt64 = shiftedValue | BigInt32Tag;
 }
 #endif // USE(BIGINT32)
+
+#if ENABLE(WEBASSEMBLY) && USE(JSVALUE32_64)
+inline JSValue::JSValue(EncodeAsUnboxedFloatTag, float value)
+{
+    u.asBits.payload = std::bit_cast<int32_t>(value);
+}
+#endif
 
 inline bool JSValue::isBigInt32() const
 {
@@ -992,7 +1205,11 @@ inline bool sameValue(JSGlobalObject*, JSValue, JSValue);
 
 ALWAYS_INLINE void ensureStillAliveHere(JSValue value)
 {
+#if USE(JSVALUE64)
     asm volatile ("" : : "g"(std::bit_cast<uint64_t>(value)) : "memory");
+#else
+    asm volatile ("" : : "g"(value.payload()) : "memory");
+#endif
 }
 
 // Use EnsureStillAliveScope when you have a data structure that includes GC pointers, and you need
@@ -1019,6 +1236,8 @@ private:
     JSValue m_value;
 };
 
+#if USE(JSVALUE64) || !ENABLE(CONCURRENT_JS)
+
 ALWAYS_INLINE JSValue JSValue::decodeConcurrent(const EncodedJSValue* encodedJSValue)
 {
     return JSValue::decode(*encodedJSValue);
@@ -1033,6 +1252,59 @@ ALWAYS_INLINE void clearEncodedJSValueConcurrent(EncodedJSValue& dest)
 {
     dest = JSValue::encode(JSValue());
 }
+
+#elif USE(JSVALUE32_64)
+
+inline JSValue JSValue::decodeConcurrent(const volatile EncodedJSValue *encodedJSValue)
+{
+    auto* descriptor = reinterpret_cast<const volatile EncodedValueDescriptor*>(encodedJSValue);
+    const volatile int32_t* tagPointer = &descriptor->asBits.tag;
+    const volatile int32_t* payloadPointer = &descriptor->asBits.payload;
+
+    for (;;) {
+        int32_t tag = *tagPointer;
+        if (static_cast<uint32_t>(tag) == InvalidTag)
+            continue;
+        WTF::loadLoadFence();
+        int32_t payload = *payloadPointer;
+        WTF::loadLoadFence();
+        if (*tagPointer != tag)
+            continue;
+        return JSValue(tag, payload);
+    }
+}
+
+inline void updateEncodedJSValueConcurrent(EncodedJSValue& dest, EncodedJSValue value)
+{
+    auto destDesc = const_cast<volatile EncodedValueDescriptor*>(reinterpret_cast<EncodedValueDescriptor*>(&dest));
+
+    EncodedValueDescriptor desc;
+    memcpy(&desc, &value, sizeof(value));
+
+    auto destTag = const_cast<volatile int32_t*>(&destDesc->asBits.tag);
+    auto destPayload = const_cast<volatile int32_t*>(&destDesc->asBits.payload);
+
+    *destTag = JSValue::InvalidTag;
+    WTF::storeStoreFence();
+    *destPayload = desc.asBits.payload;
+    WTF::storeStoreFence();
+    *destTag = desc.asBits.tag;
+}
+
+inline void clearEncodedJSValueConcurrent(EncodedJSValue& dest)
+{
+    auto destDesc = const_cast<volatile EncodedValueDescriptor*>(reinterpret_cast<EncodedValueDescriptor*>(&dest));
+    auto destTag = const_cast<volatile int32_t*>(&destDesc->asBits.tag);
+    auto destPayload = const_cast<volatile int32_t*>(&destDesc->asBits.payload);
+
+    *destTag = JSValue::EmptyValueTag;
+    WTF::storeStoreFence();
+    *destPayload = 0;
+}
+
+#else
+#  error "Unsupported configuration"
+#endif
 
 #if USE(BIGINT32)
 inline int32_t JSValue::bigInt32AsInt32() const
