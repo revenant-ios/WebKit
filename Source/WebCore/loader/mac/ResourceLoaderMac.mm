@@ -40,7 +40,11 @@ void ResourceLoader::willCacheResponseAsync(ResourceHandle*, NSCachedURLResponse
 {
     if (m_options.sendLoadCallbacks == SendCallbackPolicy::DoNotSendCallbacks)
         return completionHandler(nullptr);
-    protect(frameLoader()->client())->willCacheResponse(protect(documentLoader()).get(), *identifier(), response, WTF::move(completionHandler));
+
+    RefPtr frameLoader = this->frameLoader();
+    if (!frameLoader || !identifier())
+        return completionHandler(nullptr);
+    protect(frameLoader->client())->willCacheResponse(protect(documentLoader()).get(), *identifier(), response, WTF::move(completionHandler));
 }
 
 }
