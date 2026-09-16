@@ -34,6 +34,7 @@
 #import "LocalCurrentGraphicsContext.h"
 #import "MediaPlayerEnumsCocoa.h"
 #import "Model.h"
+#import "NativeImage.h"
 #import "PathCG.h"
 #import "PlatformCAAnimationCocoa.h"
 #import "PlatformCAFilters.h"
@@ -845,8 +846,18 @@ void PlatformCALayerCocoa::setContents(CFTypeRef value)
 
 void PlatformCALayerCocoa::setDelegatedContents(const PlatformCALayerInProcessDelegatedContents& contents)
 {
-    if (!contents.finishedFence || protect(contents.finishedFence)->waitFor(delegatedContentsFinishedTimeout))
+#if HAVE(IOSURFACE)
+    if (!contents.finishedFence || protect(contents.finishedFence)->waitFor(delegatedContentsFinishedTimeout)) {
+#if defined(WEBKIT_IOS6)
+        RefPtr image = const_cast<IOSurface&>(contents.surface).createNativeImage();
+        setContents(image ? image->platformImage().get() : nullptr);
+#else
         setContents(contents.surface.asLayerContents());
+#endif
+    }
+#else
+    UNUSED_PARAM(contents);
+#endif
 }
 
 void PlatformCALayerCocoa::setContentsRect(const FloatRect& value)
@@ -999,7 +1010,7 @@ void PlatformCALayerCocoa::setCornerRadius(float value)
 {
     BEGIN_BLOCK_OBJC_EXCEPTIONS
     [m_layer setCornerRadius:value];
-    if (value)
+    if (value && [m_layer respondsToSelector:@selector(setCornerCurve:)])
         [m_layer setCornerCurve:kCACornerCurveCircular];
     END_BLOCK_OBJC_EXCEPTIONS
 }
@@ -1201,7 +1212,9 @@ void PlatformCALayerCocoa::updateContentsFormat()
             ALLOW_DEPRECATED_DECLARATIONS_BEGIN
             [m_layer setWantsExtendedDynamicRangeContent:true];
             ALLOW_DEPRECATED_DECLARATIONS_END
+#if !defined(WEBKIT_IOS6)
             [m_layer setToneMapMode:CAToneMapModeIfSupported];
+#endif
         }
 #endif
         END_BLOCK_OBJC_EXCEPTIONS

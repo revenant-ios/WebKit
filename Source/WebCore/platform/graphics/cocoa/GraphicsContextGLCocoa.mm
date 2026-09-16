@@ -120,10 +120,17 @@ static EGLDisplay initializeEGLDisplay(const GraphicsContextGLAttributes& attrs)
 
     Vector<EGLAttrib> displayAttributes;
     displayAttributes.append(EGL_PLATFORM_ANGLE_TYPE_ANGLE);
+#if defined(WEBKIT_IOS6)
+    displayAttributes.append(EGL_PLATFORM_ANGLE_TYPE_OPENGLES_ANGLE);
+#else
     displayAttributes.append(EGL_PLATFORM_ANGLE_TYPE_METAL_ANGLE);
+#endif
     // These properties are defined for EGL_ANGLE_power_preference as EGLContext attributes,
     // but Metal backend uses EGLDisplay attributes.
     auto powerPreference = attrs.powerPreference;
+#if defined(WEBKIT_IOS6)
+    powerPreference = GraphicsContextGLPowerPreference::Default;
+#endif
     if (powerPreference == GraphicsContextGLPowerPreference::HighPerformance) {
         displayAttributes.append(EGL_POWER_PREFERENCE_ANGLE);
         displayAttributes.append(EGL_HIGH_POWER_ANGLE);
@@ -145,11 +152,13 @@ static EGLDisplay initializeEGLDisplay(const GraphicsContextGLAttributes& attrs)
         displayAttributes.append(static_cast<EGLAttrib>(attrs.windowGPUID));
     }
 #endif
+#if !defined(WEBKIT_IOS6)
     ASSERT(WTF::contains(clientExtensions, "EGL_ANGLE_feature_control"_span));
     displayAttributes.append(EGL_FEATURE_OVERRIDES_DISABLED_ANGLE);
     displayAttributes.append(reinterpret_cast<EGLAttrib>(disabledANGLEMetalFeatures));
     displayAttributes.append(EGL_FEATURE_OVERRIDES_ENABLED_ANGLE);
     displayAttributes.append(reinterpret_cast<EGLAttrib>(enabledANGLEMetalFeatures));
+#endif
     displayAttributes.append(EGL_NONE);
 
     EGLDisplay display = EGL_GetPlatformDisplay(EGL_PLATFORM_ANGLE_ANGLE, reinterpret_cast<void*>(EGL_DEFAULT_DISPLAY), displayAttributes.span().data());
@@ -161,7 +170,7 @@ static EGLDisplay initializeEGLDisplay(const GraphicsContextGLAttributes& attrs)
     }
     LOG(WebGL, "ANGLE initialised Major: %d Minor: %d", majorVersion, minorVersion);
 
-#if ASSERT_ENABLED
+#if ASSERT_ENABLED && !defined(WEBKIT_IOS6)
     auto displayExtensions = unsafeSpan(EGL_QueryString(display, EGL_EXTENSIONS));
     ASSERT(WTF::contains(displayExtensions, "EGL_ANGLE_metal_shared_event_sync"_span));
 #endif
@@ -199,12 +208,15 @@ bool GraphicsContextGLCocoa::platformInitializeContext()
 {
     GraphicsContextGLAttributes attributes = contextAttributes();
     m_isForWebGL2 = attributes.isWebGL2;
+#if !defined(WEBKIT_IOS6)
     if (!platformSupportsMetal())
         return false;
+#endif
 
     m_displayObj = initializeEGLDisplay(attributes);
-    if (!m_displayObj)
+    if (!m_displayObj) {
         return false;
+    }
 
     EGLint configAttributes[] = {
         EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
@@ -271,6 +283,7 @@ bool GraphicsContextGLCocoa::platformInitializeContext()
         LOG(WebGL, "EGLContext Initialization failed.");
         return false;
     }
+#if !defined(WEBKIT_IOS6)
     m_finishedMetalSharedEventListener = adoptNS([[MTLSharedEventListener alloc] init]);
     if (!m_finishedMetalSharedEventListener) {
         ASSERT_NOT_REACHED();
@@ -281,6 +294,7 @@ bool GraphicsContextGLCocoa::platformInitializeContext()
         ASSERT_NOT_REACHED();
         return false;
     }
+#endif
     return true;
 }
 
@@ -293,7 +307,7 @@ bool GraphicsContextGLCocoa::platformInitializeExtensions()
 #endif
     // For flip blit.
     if (!m_isForWebGL2 && !enableExtensionsImpl({ "GL_NV_framebuffer_blit"_s }))
-        return false;
+        enableExtensionsImpl({ "GL_ANGLE_framebuffer_blit"_s });
 #if ENABLE(WEBXR)
     auto attributes = contextAttributes();
     if (attributes.xrCompatible && !enableRequiredWebXRExtensionsImpl())
@@ -375,8 +389,15 @@ bool GraphicsContextGLCocoa::reshapeDrawingBuffer()
     return bindNextDrawingBuffer();
 }
 
+bool GraphicsContextGLCocoa::supportsFlipBlit() const
+{
+    return m_isForWebGL2 || isExtensionEnabledImpl("GL_NV_framebuffer_blit"_s) || isExtensionEnabledImpl("GL_ANGLE_framebuffer_blit"_s);
+}
+
 RetainPtr<IOSurfaceRef> GraphicsContextGLCocoa::copySurfaceBuffer(SurfaceBuffer bufferType)
 {
+    if (!supportsFlipBlit())
+        return nullptr;
     auto size = getInternalFramebufferSize();
     auto& source = surfaceBuffer(bufferType);
     if (!source || source.size() != size)
@@ -909,6 +930,8 @@ static CGImageAlphaInfo alphaInfoForSurfaceBufferContents(const GraphicsContextG
 
 RefPtr<NativeImage> GraphicsContextGLCocoa::copyNativeImage(SurfaceBuffer buffer)
 {
+    if (!supportsFlipBlit())
+        return GraphicsContextGLANGLE::copyNativeImage(buffer);
     if (!makeContextCurrent())
         return nullptr;
     if (buffer == SurfaceBuffer::DrawingBuffer)
@@ -930,10 +953,15 @@ RefPtr<NativeImage> GraphicsContextGLCocoa::copyNativeImage(SurfaceBuffer buffer
 
 void GraphicsContextGLCocoa::insertFinishedSignalOrInvoke(Function<void()> signal)
 {
+#if defined(WEBKIT_IOS6)
+    if (makeContextCurrent())
+        GL_Finish();
+    signal();
+    return;
+#else
     static std::atomic<uint64_t> nextSignalValue;
     uint64_t signalValue = ++nextSignalValue;
     RetainPtr<id<MTLSharedEvent>> event = m_finishedMetalSharedEvent.get();
-    // The block below has to be a real compiler generated block instead of BlockPtr due to a Metal bug. rdar://108035473
     __block Function<void()> blockSignal = WTF::move(signal);
     [event notifyListener:m_finishedMetalSharedEventListener.get() atValue:signalValue block:^(id<MTLSharedEvent>, uint64_t) {
         blockSignal();
@@ -946,6 +974,7 @@ void GraphicsContextGLCocoa::insertFinishedSignalOrInvoke(Function<void()> signa
     }
     bool result = EGL_DestroySync(platformDisplay(), eglSync);
     ASSERT_UNUSED(result, result);
+#endif
 }
 
 #if ENABLE(VIDEO)

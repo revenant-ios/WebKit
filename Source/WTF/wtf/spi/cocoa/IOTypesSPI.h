@@ -34,7 +34,7 @@ DECLARE_SYSTEM_HEADER
 
 #include <wtf/Platform.h>
 
-#if PLATFORM(MAC) || PLATFORM(IOS) || USE(APPLE_INTERNAL_SDK)
+#if (PLATFORM(MAC) || PLATFORM(IOS) || USE(APPLE_INTERNAL_SDK)) && !defined(WEBKIT_IOS6)
 
 #include <IOKit/IOTypes.h>
 
