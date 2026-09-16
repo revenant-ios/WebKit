@@ -152,6 +152,7 @@ const SeenMultipleCalleeObjects = 1
 # The header slot count depends on pointer width (CallerFrameAndPC is one slot on
 # 32-bit, two on 64-bit), so derive it from C++ rather than the value representation.
 const CallFrameHeaderSlots = constexpr (CallFrame::headerSizeInRegisters)
+const CallFrameAlignSlots = 1
 
 const JSLexicalEnvironment_variables = (sizeof JSLexicalEnvironment + SlotSize - 1) & ~(SlotSize - 1)
 const DirectArguments_storage = (sizeof DirectArguments + SlotSize - 1) & ~(SlotSize - 1)
@@ -178,21 +179,44 @@ const MetadataOffsetTable32Offset = constexpr UnlinkedMetadataTable::s_offset16T
 const NumberOfJSOpcodeIDs = constexpr numOpcodeIDs
 
 # Some value representation constants.
-const TagOther        = constexpr JSValue::OtherTag
-const TagBool         = constexpr JSValue::BoolTag
-const TagUndefined    = constexpr JSValue::UndefinedTag
-const ValueEmpty      = constexpr JSValue::ValueEmpty
-const ValueFalse      = constexpr JSValue::ValueFalse
-const ValueTrue       = constexpr JSValue::ValueTrue
-const ValueUndefined  = constexpr JSValue::ValueUndefined
-const ValueNull       = constexpr JSValue::ValueNull
-const TagNumber       = constexpr JSValue::NumberTag
-const NotCellMask     = constexpr JSValue::NotCellMask
-if BIGINT32
-    const TagBigInt32 = constexpr JSValue::BigInt32Tag
-    const MaskBigInt32 = constexpr JSValue::BigInt32Mask
+if JSVALUE64
+    const TagOther        = constexpr JSValue::OtherTag
+    const TagBool         = constexpr JSValue::BoolTag
+    const TagUndefined    = constexpr JSValue::UndefinedTag
+    const ValueEmpty      = constexpr JSValue::ValueEmpty
+    const ValueFalse      = constexpr JSValue::ValueFalse
+    const ValueTrue       = constexpr JSValue::ValueTrue
+    const ValueUndefined  = constexpr JSValue::ValueUndefined
+    const ValueNull       = constexpr JSValue::ValueNull
+    const TagNumber       = constexpr JSValue::NumberTag
+    const NotCellMask     = constexpr JSValue::NotCellMask
+    if BIGINT32
+        const TagBigInt32 = constexpr JSValue::BigInt32Tag
+        const MaskBigInt32 = constexpr JSValue::BigInt32Mask
+    end
+    const LowestOfHighBits = constexpr JSValue::LowestOfHighBits
+else
+    const TagOther        = 0
+    const TagBool         = 0
+    const TagUndefined    = 0
+    const ValueEmpty      = 0
+    const ValueFalse      = 0
+    const ValueTrue       = 0
+    const ValueUndefined  = 0
+    const ValueNull       = 0
+    const TagNumber       = 0
+    const NotCellMask     = 0
+    const LowestOfHighBits = 0
+    const Int32Tag = constexpr JSValue::Int32Tag
+    const BooleanTag = constexpr JSValue::BooleanTag
+    const NullTag = constexpr JSValue::NullTag
+    const UndefinedTag = constexpr JSValue::UndefinedTag
+    const CellTag = constexpr JSValue::CellTag
+    const EmptyValueTag = constexpr JSValue::EmptyValueTag
+    const DeletedValueTag = constexpr JSValue::DeletedValueTag
+    const InvalidTag = constexpr JSValue::InvalidTag
+    const LowestTag = constexpr JSValue::LowestTag
 end
-const LowestOfHighBits = constexpr JSValue::LowestOfHighBits
 
 if LARGE_TYPED_ARRAYS
     const SmallTypedArrayMaxLength = constexpr ArrayProfile::s_smallTypedArrayMaxLength
@@ -202,7 +226,7 @@ const maxFrameExtentForSlowPathCall = constexpr maxFrameExtentForSlowPathCall
 
 if X86_64 or ARM64 or ARM64E or RISCV64
     const CalleeSaveSpaceAsVirtualRegisters = 4
-elsif C_LOOP
+elsif C_LOOP or ARMv7
     const CalleeSaveSpaceAsVirtualRegisters = 1
 else
     const CalleeSaveSpaceAsVirtualRegisters = 0
@@ -256,7 +280,49 @@ const VMSoftStackLimitOffset = VM::m_threadContext + VMThreadContext::m_traps + 
 
 # Registers
 
-if X86_64
+if ARMv7
+    const a0 = t0
+    const a1 = t1
+    const a2 = t2
+    const a3 = t3
+    const a4 = invalidGPR
+    const a5 = invalidGPR
+    const a6 = invalidGPR
+    const a7 = invalidGPR
+
+    const wa0 = a0
+    const wa1 = a1
+    const wa2 = a2
+    const wa3 = a3
+    const wa4 = invalidGPR
+    const wa5 = invalidGPR
+    const wa6 = invalidGPR
+    const wa7 = invalidGPR
+
+    const ws0 = t5 # ws0 must be a non-argument/non-return GPR
+    const ws1 = t6
+    const ws2 = csr0
+    const ws3 = csr1
+
+    const r0 = a0
+    const r1 = a1
+
+    const fa0 = ft0
+    const fa1 = ft1
+    const fa2 = ft2
+    const fa3 = ft3
+
+    const wfa0 = fa0
+    const wfa1 = fa1
+    const wfa2 = fa2
+    const wfa3 = fa3
+    const wfa4 = ft4
+    const wfa5 = ft5
+    const wfa6 = ft6
+    const wfa7 = ft7
+
+    const fr = fa0
+elsif X86_64
     const a0 = t6
     const a1 = t1
     const a2 = t2
@@ -342,6 +408,38 @@ else
     const fr = fa0
 end
 
+if JSVALUE64
+    const PC = t4 # When changing this, make sure LLIntPC is up to date in LLIntPCRanges.h
+    if ARM64 or ARM64E or RISCV64
+        const metadataTable = csr6
+        const PB = csr7
+        const numberTag = csr8
+        const notCellMask = csr9
+    elsif X86_64
+        const metadataTable = csr1
+        const PB = csr2
+        const numberTag = csr3
+        const notCellMask = csr4
+    elsif C_LOOP
+        const PB = csr0
+        const numberTag = csr1
+        const notCellMask = csr2
+        const metadataTable = csr3
+    end
+
+else
+    const PC = t4 # When changing this, make sure LLIntPC is up to date in LLIntPCRanges.h
+    if C_LOOP
+        const PB = csr0
+        const metadataTable = csr3
+    elsif ARMv7
+        const metadataTable = csr0
+        const PB = csr1
+    else
+        error
+    end
+end
+
 # Some register conventions.
 # - We use a pair of registers to represent the PC: one register for the
 #   base of the bytecodes, and one register for the index.
@@ -349,24 +447,6 @@ end
 # - The metadata (PM / pointer to metadata) must be stored in a callee-save register.
 # - C calls are still given the Instruction* rather than the PC index.
 #   This requires an add before the call, and a sub after.
-const PC = t4 # When changing this, make sure LLIntPC is up to date in LLIntPCRanges.h
-if ARM64 or ARM64E or RISCV64
-    const metadataTable = csr6
-    const PB = csr7
-    const numberTag = csr8
-    const notCellMask = csr9
-elsif X86_64
-    const metadataTable = csr1
-    const PB = csr2
-    const numberTag = csr3
-    const notCellMask = csr4
-elsif C_LOOP
-    const PB = csr0
-    const numberTag = csr1
-    const notCellMask = csr2
-    const metadataTable = csr3
-end
-
 if GIGACAGE_ENABLED
     const GigacagePrimitiveBasePtrOffset = constexpr Gigacage::offsetOfPrimitiveGigacageBasePtr
 end
@@ -665,6 +745,9 @@ const FunctionCode = constexpr FunctionCode
 const ModuleCode = constexpr ModuleCode
 
 # The interpreter steals the tag word of the argument count.
+const TagOffset = constexpr TagOffset
+const PayloadOffset = constexpr PayloadOffset
+
 const CallSiteIndex = ArgumentCountIncludingThis + HighWordOffset
 
 # String flags.
@@ -752,10 +835,10 @@ end
 #     LLIntSlowPaths.cpp:
 #     extern "C" void cProbeCallbackFunction(uint64_t i) {}
 #
-if X86_64 or ARM64 or ARM64E
+if X86_64 or ARM64 or ARM64E or ARMv7
     macro probe(action)
         # save all the registers that the LLInt may use.
-        if ARM64 or ARM64E
+        if ARM64 or ARM64E or ARMv7
             push cfr, lr
         end
         push a0, a1
@@ -771,6 +854,8 @@ if X86_64 or ARM64 or ARM64E
             push csr4, csr5
             push csr6, csr7
             push csr8, csr9
+        elsif ARMv7
+            push csr0, csr1
         end
 
         action()
@@ -782,6 +867,8 @@ if X86_64 or ARM64 or ARM64E
             pop csr5, csr4
             pop csr3, csr2
             pop csr1, csr0
+        elsif ARMv7
+            pop csr1, csr0
         end
         pop ws1, ws0
         pop t7, t6
@@ -790,7 +877,7 @@ if X86_64 or ARM64 or ARM64E
         pop t1, t0
         pop a3, a2
         pop a1, a0
-        if ARM64 or ARM64E
+        if ARM64 or ARM64E or ARMv7
             pop lr, cfr
         end
     end
@@ -806,7 +893,12 @@ macro checkStackPointerAlignment(tempReg, location)
             # C_LOOP does not need the alignment, and can use a little perf
             # improvement from avoiding useless work.
         else
-            andp sp, StackAlignmentMask, tempReg
+            if ARMv7
+                move sp, tempReg
+                andp StackAlignmentMask, tempReg
+            else
+                andp sp, StackAlignmentMask, tempReg
+            end
             btpz tempReg, .stackPointerOkay
             move location, tempReg
             break
@@ -817,6 +909,8 @@ end
 
 if C_LOOP or ARM64 or ARM64E or X86_64 or RISCV64
     const CalleeSaveRegisterCount = 0
+elsif ARMv7
+    const CalleeSaveRegisterCount = 5 + 2 * 2
 end
 
 const CalleeRegisterSaveSize = CalleeSaveRegisterCount * MachineRegisterSize
@@ -826,7 +920,7 @@ const CalleeRegisterSaveSize = CalleeSaveRegisterCount * MachineRegisterSize
 const VMEntryTotalFrameSize = (CalleeRegisterSaveSize + sizeof VMEntryRecord + StackAlignment - 1) & ~StackAlignmentMask
 
 macro preserveCallerPCAndCFR()
-    if C_LOOP
+    if C_LOOP or ARMv7
         push lr
         push cfr
     elsif X86_64
@@ -841,7 +935,7 @@ end
 
 macro restoreCallerPCAndCFR()
     move cfr, sp
-    if C_LOOP
+    if C_LOOP or ARMv7
         pop cfr
         pop lr
     elsif X86_64
@@ -851,10 +945,29 @@ macro restoreCallerPCAndCFR()
     end
 end
 
+macro pushCalleeSaves()
+    if C_LOOP or ARM64 or ARM64E or X86_64 or RISCV64
+    elsif ARMv7
+        emit "vpush.64 {d14, d15}"
+        emit "push {r4-r6, r8-r9}"
+    end
+end
+
+macro popCalleeSaves()
+    if C_LOOP or ARM64 or ARM64E or X86_64 or RISCV64
+    elsif ARMv7
+        emit "pop {r4-r6, r8-r9}"
+        emit "vpop.64 {d14, d15}"
+    end
+end
+
 macro preserveCalleeSavesUsedByLLInt()
     subp CalleeSaveSpaceStackAligned, sp
     if C_LOOP
         storep metadataTable, -PtrSize[cfr]
+    elsif ARMv7
+        storep PB, -4[cfr]
+        storep metadataTable, -8[cfr]
     elsif ARM64 or ARM64E
         storepairq csr8, csr9, -16[cfr]
         storepairq csr6, csr7, -32[cfr]
@@ -874,6 +987,9 @@ end
 macro restoreCalleeSavesUsedByLLInt()
     if C_LOOP
         loadp -PtrSize[cfr], metadataTable
+    elsif ARMv7
+        loadp -4[cfr], PB
+        loadp -8[cfr], metadataTable
     elsif ARM64 or ARM64E
         loadpairq -32[cfr], csr6, csr7
         loadpairq -16[cfr], csr8, csr9
@@ -946,6 +1062,15 @@ macro copyCalleeSavesToBuffer(buffer)
         storeq csr2, 16[buffer]
         storeq csr3, 24[buffer]
         storeq csr4, 32[buffer]
+    elsif ARMv7
+        storep csr0, [buffer]
+        storep csr1, 4[buffer]
+        stored csfr0, 8[buffer]
+        stored csfr1, 16[buffer]
+        stored csfr2, 24[buffer]
+        stored csfr3, 32[buffer]
+        stored csfr4, 40[buffer]
+        stored csfr5, 48[buffer]
     elsif RISCV64
         storep csr0, [buffer]
         storep csr1, 8[buffer]
@@ -974,7 +1099,7 @@ macro copyCalleeSavesToBuffer(buffer)
 end
 
 macro copyCalleeSavesToEntryFrameCalleeSavesBuffer(entryFrame)
-    if ARM64 or ARM64E or X86_64 or RISCV64
+    if ARM64 or ARM64E or X86_64 or ARMv7 or RISCV64
         vmEntryRecord(entryFrame, entryFrame)
         leap VMEntryRecord::calleeSaveRegistersBuffer[entryFrame], entryFrame
         copyCalleeSavesToBuffer(entryFrame)
@@ -982,7 +1107,7 @@ macro copyCalleeSavesToEntryFrameCalleeSavesBuffer(entryFrame)
 end
 
 macro copyCalleeSavesToVMEntryFrameCalleeSavesBuffer(vm, temp)
-    if ARM64 or ARM64E or X86_64 or RISCV64
+    if ARM64 or ARM64E or X86_64 or ARMv7 or RISCV64
         loadp VM::topEntryFrame[vm], temp
         copyCalleeSavesToEntryFrameCalleeSavesBuffer(temp)
     end
@@ -1005,6 +1130,15 @@ macro restoreCalleeSavesFromBuffer(buffer)
         loadq 16[buffer], csr2
         loadq 24[buffer], csr3
         loadq 32[buffer], csr4
+    elsif ARMv7
+        loadp [buffer], csr0
+        loadp 4[buffer], csr1
+        loadd 8[buffer], csfr0
+        loadd 16[buffer], csfr1
+        loadd 24[buffer], csfr2
+        loadd 32[buffer], csfr3
+        loadd 40[buffer], csfr4
+        loadd 48[buffer], csfr5
     elsif RISCV64
         loadq [buffer], csr0
         loadq 8[buffer], csr1
@@ -1033,7 +1167,7 @@ macro restoreCalleeSavesFromBuffer(buffer)
 end
 
 macro restoreCalleeSavesFromVMEntryFrameCalleeSavesBuffer(vm, temp)
-    if ARM64 or ARM64E or X86_64 or RISCV64
+    if ARM64 or ARM64E or X86_64 or ARMv7 or RISCV64
         loadp VM::topEntryFrame[vm], temp
         vmEntryRecord(temp, temp)
         leap VMEntryRecord::calleeSaveRegistersBuffer[temp], temp
@@ -1042,7 +1176,7 @@ macro restoreCalleeSavesFromVMEntryFrameCalleeSavesBuffer(vm, temp)
 end
 
 macro preserveReturnAddressAfterCall(destinationRegister)
-    if C_LOOP or ARM64 or ARM64E or RISCV64
+    if C_LOOP or ARMv7 or ARM64 or ARM64E or RISCV64
         # In C_LOOP case, we're only preserving the bytecode vPC.
         move lr, destinationRegister
     elsif X86_64
@@ -1058,7 +1192,7 @@ macro functionPrologue()
         push cfr
     elsif ARM64 or ARM64E or RISCV64
         push cfr, lr
-    elsif C_LOOP
+    elsif C_LOOP or ARMv7
         push lr
         push cfr
     end
@@ -1070,7 +1204,7 @@ macro functionEpilogue()
         pop cfr
     elsif ARM64 or ARM64E or RISCV64
         pop lr, cfr
-    elsif C_LOOP
+    elsif C_LOOP or ARMv7
         pop cfr
         pop lr
     end
@@ -1222,7 +1356,7 @@ macro prepareForTailCall(temp1, temp2, temp3, temp4, storeCodeBlock)
     addi StackAlignment - 1 + CallFrameHeaderSize, temp2
     andi ~StackAlignmentMask, temp2
 
-    if ARM64 or ARM64E or C_LOOP or RISCV64
+    if ARMv7 or ARM64 or ARM64E or C_LOOP or RISCV64
         subi CallerFrameAndPCSize, temp2
         loadp CallerFrameAndPC::returnPC[cfr], lr
     else
@@ -1299,8 +1433,10 @@ macro getterSetterOSRExitReturnPoint(opName, size)
 end
 
 macro arrayProfile(offset, cell, metadata, scratch)
-    loadi JSCell::m_structureID[cell], scratch
-    storei scratch, offset + ArrayProfile::m_lastSeenStructureID[metadata]
+    if not C_LOOP
+        loadi JSCell::m_structureID[cell], scratch
+        storei scratch, offset + ArrayProfile::m_lastSeenStructureID[metadata]
+    end
 end
 
 # Note that index is already sign-extended to be a register width.
@@ -1467,10 +1603,16 @@ end
 
 macro getVMFromCallFrame(vm, scratch)
 if WEBASSEMBLY
-        loadq Callee[cfr], vm
-        move vm, scratch
-        andq (constexpr JSValue::NativeCalleeMask), scratch
-        bqeq scratch, (constexpr JSValue::NativeCalleeTag), .isWasmCallee
+        if JSVALUE64
+            loadq Callee[cfr], vm
+            move vm, scratch
+            andq (constexpr JSValue::NativeCalleeMask), scratch
+            bqeq scratch, (constexpr JSValue::NativeCalleeTag), .isWasmCallee
+        else
+            loadi Callee + TagOffset[cfr], scratch
+            bieq scratch, (constexpr JSValue::NativeCalleeTag), .isWasmCallee
+            loadp Callee + PayloadOffset[cfr], vm
+        end
         convertJSCalleeToVM(vm)
         jmp .loaded
     .isWasmCallee:
@@ -1498,9 +1640,17 @@ macro prologue(osrSlowPath, traceSlowPath)
     if not C_LOOP
         loadp CodeBlock::m_unlinkedCode[t1], t0
         baddis 5, (UnlinkedCodeBlock::m_llintExecuteCounter + BaselineExecutionCounter::m_counter)[t0], .continue
-        move cfr, a0
-        move PC, a1
-        cCall2(osrSlowPath)
+        if JSVALUE64
+            move cfr, a0
+            move PC, a1
+            cCall2(osrSlowPath)
+        else
+            subp 8, sp
+            move cfr, a0
+            move PC, a1
+            cCall2(osrSlowPath)
+            addp 8, sp
+        end
         btpz r0, .recover
         move cfr, sp # restore the previous sp
         # pop the callerFrame since we will jump to a function that wants to save it
@@ -1509,6 +1659,9 @@ macro prologue(osrSlowPath, traceSlowPath)
         elsif ARM64E
             # untagReturnAddress will be performed in Gate::entryOSREntry.
             pop lr, cfr
+        elsif ARMv7
+            pop cfr
+            pop lr
         else
             pop cfr
         end
@@ -1603,8 +1756,10 @@ end
 
     loadp CodeBlock::m_metadata[t1], metadataTable
 
-    move TagNumber, numberTag
-    addq TagOther, numberTag, notCellMask
+    if JSVALUE64
+        move TagNumber, numberTag
+        addq TagOther, numberTag, notCellMask
+    end
 end
 
 # Expects that CodeBlock is in t1, which is what prologue() leaves behind.
@@ -1628,9 +1783,22 @@ macro functionInitialization(profileArgSkip)
     addp (constexpr (ArgumentValueProfileFixedVector::Storage::offsetOfData())), t3
     addp t2, t3 # pointer to end of ValueProfile array in the value profile array.
 .argumentProfileLoop:
-    loadq ThisArgumentOffset - 8 + profileArgSkip * 8[cfr, t0], t2
-    subp sizeof ArgumentValueProfile, t3
-    storeq t2, profileArgSkip * sizeof ArgumentValueProfile + ValueProfile::m_buckets[t3]
+    if JSVALUE64
+        loadq ThisArgumentOffset - 8 + profileArgSkip * 8[cfr, t0], t2
+        subp sizeof ArgumentValueProfile, t3
+        storeq t2, profileArgSkip * sizeof ArgumentValueProfile + ValueProfile::m_buckets[t3]
+    else
+        subp sizeof ArgumentValueProfile, t3
+        loadi ThisArgumentOffset + TagOffset - 8 + profileArgSkip * 8[cfr, t0], t1
+        loadi ThisArgumentOffset + PayloadOffset - 8 + profileArgSkip * 8[cfr, t0], t2
+        storeJSValueConcurrent(
+            macro (val, offset)
+                storei val, profileArgSkip * sizeof ArgumentValueProfile + ValueProfile::m_buckets + offset[t3]
+            end,
+            t1,
+            t2
+        )
+    end
     baddpnz -8, t0, .argumentProfileLoop
 .argumentProfileDone:
 end
@@ -2120,6 +2288,10 @@ else
     macro initPCRelative(kind, pcBase)
         if X86_64
         elsif ARM64 or ARM64E
+        elsif ARMv7
+        _%kind%_relativePCBase:
+            move pc, pcBase
+            subp 3, pcBase
         end
     end
 
@@ -2132,6 +2304,11 @@ else
             leap [map, t4, PtrSize], t4
             tagCodePtr t3, BytecodePtrTag, AddressDiversified, t4
             storep t3, [t4]
+        elsif ARMv7
+            mvlbl (label - _%kind%_relativePCBase), t4
+            addp t4, t3, t4
+            move index, t5
+            storep t4, [map, t5, 4]
         else # X86_64, ARM64, RISCV64
             pcrtoaddr label, t3
             move index, t4
@@ -2162,6 +2339,7 @@ macro entry(kind, initialize)
     global _%kind%_entry
     _%kind%_entry:
         functionPrologue()
+        pushCalleeSaves()
 
         initPCRelative(kind, t3)
 
@@ -2173,6 +2351,7 @@ macro entry(kind, initialize)
         crash()
     .notFrozen:
 
+        popCalleeSaves()
         functionEpilogue()
         ret
 end
@@ -2270,7 +2449,12 @@ macro getArgumentIncludingThisCountForAsyncIteratorNext(size, dst)
     addi 1, dst
 end
 
-include LowLevelInterpreter64
+# Value-representation-specific code.
+if JSVALUE64
+    include LowLevelInterpreter64
+else
+    include LowLevelInterpreter32_64
+end
 
 
 
@@ -2528,18 +2712,20 @@ commonCallOp(op_construct, OpConstruct, prepareForRegularCall, invokeForRegularC
 end, dispatchAfterRegularCall)
 
 commonCallOp(op_super_construct, OpSuperConstruct, prepareForRegularCall, invokeForRegularCall, prepareForSlowRegularCall, macro (getu, metadata)
-    getu(m_argv, t1)
-    lshifti 3, t1
-    negp t1
-    addp cfr, t1
-    loadp ThisArgumentOffset + LowWordOffset[t1], t1
-    loadp OpSuperConstruct::Metadata::m_cachedCallee[t5], t2
-    bqeq t1, t2, .done
-    btqz t2, .store
-.invalidate:
-    move SeenMultipleCalleeObjects, t1
-.store:
-    storep t1, OpSuperConstruct::Metadata::m_cachedCallee[t5]
+    if JSVALUE64
+        getu(m_argv, t1)
+        lshifti 3, t1
+        negp t1
+        addp cfr, t1
+        loadp ThisArgumentOffset + LowWordOffset[t1], t1
+        loadp OpSuperConstruct::Metadata::m_cachedCallee[t5], t2
+        bqeq t1, t2, .done
+        btqz t2, .store
+    .invalidate:
+        move SeenMultipleCalleeObjects, t1
+    .store:
+        storep t1, OpSuperConstruct::Metadata::m_cachedCallee[t5]
+    end
 .done:
 end, dispatchAfterRegularCall)
 
@@ -2720,7 +2906,11 @@ end
 # t0 is callee
 # t2 is CallLinkInfo*
 macro virtualThunkFor(offsetOfJITCodeWithArityCheck, offsetOfCodeBlock, internalFunctionTrampoline, slowCase)
-    btqnz t0, NotCellMask, slowCase
+    if JSVALUE64
+        btqnz t0, NotCellMask, slowCase
+    else
+        bineq t1, CellTag, slowCase
+    end
     bbneq JSCell::m_type[t0], JSFunctionType, .notJSFunction
     loadp JSFunction::m_executableOrRareData[t0], t5
     btpz t5, (constexpr JSFunction::rareDataTag), .isExecutable
@@ -2796,7 +2986,11 @@ end)
 # t0 is callee
 # t2 is CallLinkInfo*
 op(llint_polymorphic_closure_call_trampoline, macro ()
-    btqnz t0, NotCellMask, .slowCase
+    if JSVALUE64
+        btqnz t0, NotCellMask, .slowCase
+    else
+        bineq t1, CellTag, .slowCase
+    end
     bbneq JSCell::m_type[t0], JSFunctionType, .slowCase
     loadp JSFunction::m_executableOrRareData[t0], t6
     btpz t6, (constexpr JSFunction::rareDataTag), .isExecutable
@@ -2856,10 +3050,18 @@ op(checkpoint_osr_exit_from_inlined_call_trampoline, macro ()
         restoreStackPointerAfterCall()
 
         # Make sure we move r0 to a1 first since r0 might be the same as a0, for instance, on arm.
-        move r0, a1
-        move cfr, a0
-        # We don't call saveStateForCCall() because we are going to use the bytecodeIndex from our side state.
-        cCall2(_llint_slow_path_checkpoint_osr_exit_from_inlined_call)
+        if ARMv7
+            move r1, a3
+            move r0, a2
+            move cfr, a0
+            # We don't call saveStateForCCall() because we are going to use the bytecodeIndex from our side state.
+            cCall4(_llint_slow_path_checkpoint_osr_exit_from_inlined_call)
+        else
+            move r0, a1
+            move cfr, a0
+            # We don't call saveStateForCCall() because we are going to use the bytecodeIndex from our side state.
+            cCall2(_llint_slow_path_checkpoint_osr_exit_from_inlined_call)
+        end
 
         setupReturnToBaselineAfterCheckpointExitIfNeeded()
         # At this point, a throw would've been reported via VM::m_exception, not via the
@@ -2917,7 +3119,11 @@ op(array_sort_comparator_return_trampoline, macro ()
         restoreStackPointerAfterCall()
 
         move cfr, a0
-        cCall2(_llint_slow_path_array_sort_comparator_return)
+        if ARMv7
+            cCall4(_llint_slow_path_array_sort_comparator_return)
+        else
+            cCall2(_llint_slow_path_array_sort_comparator_return)
+        end
 
         setupReturnToBaselineAfterCheckpointExitIfNeeded()
         # At this point, a throw would've been reported via VM::m_exception, not via the
