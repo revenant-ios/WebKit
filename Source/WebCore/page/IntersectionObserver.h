@@ -49,6 +49,7 @@ class Document;
 class Element;
 class FrameView;
 class IntersectionObserverEntry;
+class RenderBox;
 
 struct IntersectionObserverRegistration {
     WeakPtr<IntersectionObserver> observer;
@@ -145,8 +146,18 @@ private:
         bool observationChanged { false };
     };
 
+    struct IntersectionRootState {
+        CheckedPtr<RenderBox> renderer;
+        FloatRect bounds;
+        FloatRect boundsWithRootMargin;
+        std::optional<FloatRect> absoluteBounds;
+        std::optional<FloatRect> absoluteBoundsWithRootMargin;
+        bool canComputeIntersection { false };
+    };
+
     enum class ApplyRootMargin : bool { No, Yes };
-    IntersectionObservationState computeIntersectionState(const IntersectionObserverRegistration&, FrameView&, Element& target, ApplyRootMargin) const;
+    IntersectionRootState computeIntersectionRootState(FrameView&) const;
+    IntersectionObservationState computeIntersectionState(const IntersectionObserverRegistration&, FrameView&, Element& target, ApplyRootMargin, IntersectionRootState&) const;
 
     Type m_type { Type::Local };
 
@@ -157,6 +168,10 @@ private:
     Vector<double> m_thresholds;
     const Ref<IntersectionObserverCallback> m_callback;
     WeakListHashSet<Element, WeakPtrImplWithEventTargetData> m_observationTargets;
+#if defined(WEBKIT_IOS6)
+    Vector<WeakPtr<Element, WeakPtrImplWithEventTargetData>> m_observationTargetsSnapshot;
+    bool m_observationTargetsSnapshotIsStale { true };
+#endif
     Vector<GCReachableRef<Element>> m_pendingTargets;
     Vector<Ref<IntersectionObserverEntry>> m_queuedEntries;
     Vector<GCReachableRef<Element>> m_targetsWaitingForFirstObservation;

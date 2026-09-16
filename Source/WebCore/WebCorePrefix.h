@@ -384,6 +384,8 @@
 #include <JavaScriptCore/JSLock.h>
 #include <JavaScriptCore/JSONAtomStringCache.h>
 #include <JavaScriptCore/JSObject.h>
+#include <JavaScriptCore/JSObjectInlines.h>
+#include <JavaScriptCore/JSCellInlines.h>
 #include <JavaScriptCore/JSRunLoopTimer.h>
 #include <JavaScriptCore/JSType.h>
 #include <JavaScriptCore/JSTypeInfo.h>
@@ -433,6 +435,7 @@
 #include <JavaScriptCore/StrongBlock.h>
 #include <JavaScriptCore/StrongSet.h>
 #include <JavaScriptCore/Structure.h>
+#include <JavaScriptCore/StructureInlinesLight.h>
 #include <JavaScriptCore/StructureID.h>
 #include <JavaScriptCore/StructureRareData.h>
 #include <JavaScriptCore/StructureTransitionTable.h>
@@ -858,4 +861,3 @@
 #undef try
 #undef catch
 #endif
-

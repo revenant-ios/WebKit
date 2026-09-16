@@ -57,6 +57,8 @@ public:
 
     bool inPicture() { return !m_pictureSourceState.isEmpty(); }
 
+    bool inStyle() const { return m_inStyle; }
+
 private:
     enum class TagId {
         // These tags are scanned by the StartTagScanner.

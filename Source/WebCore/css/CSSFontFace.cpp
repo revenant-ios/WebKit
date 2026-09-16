@@ -611,6 +611,7 @@ auto CSSFontFace::fontLoadTiming() const -> FontLoadTiming
     case FontLoadTimingOverride::None:
         switch (m_loadingBehavior) {
         case FontLoadingBehavior::Auto:
+            return { 0_s, Seconds::infinity() };
         case FontLoadingBehavior::Block:
             return { 3_s, Seconds::infinity() };
         case FontLoadingBehavior::Swap:

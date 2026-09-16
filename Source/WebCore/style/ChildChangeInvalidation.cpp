@@ -290,12 +290,13 @@ void ChildChangeInvalidation::traverseAddedElements(Function&& function)
     if (!m_childChange.isInsertion())
         return;
 
+    Ref resolver = parentElement().styleResolver();
+    const bool needsDescendantTraversal = Style::needsDescendantTraversal(resolver->ruleSets().features());
+
     auto callFunctionOnInclusiveDescendants = [&](Element& element) {
         function(element);
 
-        Ref resolver = parentElement().styleResolver();
-        auto& features = resolver->ruleSets().features();
-        if (!needsDescendantTraversal(features))
+        if (!needsDescendantTraversal)
             return;
 
         for (Ref descendant : descendantsOfType<Element>(element))

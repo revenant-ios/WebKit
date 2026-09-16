@@ -336,7 +336,7 @@ void PointerCaptureController::dispatchEventForTouchAtIndex(EventTarget& target,
 
 #if PLATFORM(IOS_FAMILY)
     if (pointerEvent->type() == eventNames().pointercancelEvent) {
-        cancelPointer(pointerEvent->pointerId(), IntPoint(platformTouchEvent.touchLocationInRootViewAtIndex(index)), pointerEvent.ptr());
+        cancelPointer(pointerEvent->pointerId(), IntPoint(platformTouchEvent.touchPoints().at(index).pos()), pointerEvent.ptr());
         return;
     }
 #endif
@@ -368,7 +368,7 @@ void PointerCaptureController::dispatchEventForTouchAtIndex(EventTarget& target,
     };
 
     bool shouldWaitForSyntheticClick = [&] {
-#if PLATFORM(IOS_FAMILY)
+#if PLATFORM(IOS_FAMILY) && ENABLE(IOS_TOUCH_EVENTS)
         if (platformTouchEvent.isPotentialTap())
             return protect(currentTarget->document())->quirks().shouldDispatchPointerOutAndLeaveAfterHandlingSyntheticClick();
 #endif

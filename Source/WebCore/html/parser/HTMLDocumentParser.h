@@ -95,6 +95,7 @@ private:
     void prepareToStopParsing() final;
     void stopParsing() final;
     bool NODELETE isWaitingForScripts() const;
+    bool NODELETE isWaitingForScriptsWhenNotParsingFragment() const;
     bool isExecutingScript() const final;
     bool hasScriptsWaitingForStylesheets() const final;
     void executeScriptsWaitingForStylesheets() final;
@@ -155,6 +156,9 @@ private:
     bool m_endWasDelayed { false };
     unsigned m_pumpSessionNestingLevel { 0 };
     bool m_shouldEmitTracePoints { false };
+
+    bool m_checkedForLinkHeader { false };
+    String m_linkHeader;
 };
 
 inline HTMLTokenizer& HTMLDocumentParser::tokenizer()

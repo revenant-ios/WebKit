@@ -155,6 +155,9 @@ RefPtr<CSSValue> consumeDashedIdent(CSSParserTokenRange& range, CSS::PropertyPar
 
 std::optional<CSSWideKeyword> consumeCSSWideKeyword(CSSParserTokenRange& range)
 {
+    if (range.peek().type() != IdentToken)
+        return { };
+
     auto rangeCopy = range;
     auto valueID = rangeCopy.consumeIncludingWhitespace().id();
     if (!rangeCopy.atEnd())

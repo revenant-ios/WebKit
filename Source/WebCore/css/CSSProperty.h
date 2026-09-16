@@ -173,7 +173,7 @@ private:
     Ref<CSSValue> m_value;
 };
 
-typedef Vector<CSSProperty, 256> ParsedPropertyVector;
+typedef Vector<CSSProperty, 32> ParsedPropertyVector;
 
 } // namespace WebCore
 

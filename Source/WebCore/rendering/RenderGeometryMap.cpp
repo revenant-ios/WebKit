@@ -103,7 +103,7 @@ FloatPoint RenderGeometryMap::mapToContainer(const FloatPoint& p, const RenderLa
     FloatPoint rendererMappedResult = m_mapping.last().m_renderer->localToAbsolute(p, m_mapCoordinatesFlags);
 #endif
 
-    if (!hasFixedPositionStep() && !hasTransformStep() && !hasNonUniformStep() && (!container || (m_mapping.size() && container == m_mapping[0].m_renderer))) {
+    if (canMapWithOffsetOnly(container)) {
         result = p;
         result.move(m_accumulatedOffset);
         ASSERT(m_accumulatedOffsetMightBeSaturated || areEssentiallyEqual(rendererMappedResult, result));
@@ -121,7 +121,7 @@ FloatQuad RenderGeometryMap::mapToContainer(const FloatRect& rect, const RenderL
 {
     FloatQuad result;
     
-    if (!hasFixedPositionStep() && !hasTransformStep() && !hasNonUniformStep() && (!container || (m_mapping.size() && container == m_mapping[0].m_renderer))) {
+    if (canMapWithOffsetOnly(container)) {
         result = rect;
         result.move(m_accumulatedOffset);
     } else {
@@ -137,7 +137,7 @@ void RenderGeometryMap::pushMappingsToAncestor(const RenderElement* rendererArg,
 {
     // We need to push mappings in reverse order here, so do insertions rather than appends.
     SetForScope positionChange(m_insertionPosition, m_mapping.size());
-    CheckedPtr renderer = rendererArg;
+    SUPPRESS_UNCHECKED_LOCAL const RenderElement* renderer = rendererArg;
     do {
         renderer = renderer->pushMappingToContainer(ancestorRenderer, *this);
     } while (renderer && renderer != ancestorRenderer);
@@ -148,17 +148,13 @@ void RenderGeometryMap::pushMappingsToAncestor(const RenderElement* rendererArg,
 static bool NODELETE canMapBetweenRenderersViaLayers(const RenderLayerModelObject& renderer, const RenderLayerModelObject& ancestor)
 {
     for (const RenderElement* current = &renderer; ; current = current->parent()) {
-        const Style::ComputedStyle& style = current->style();
-        if (current->isFixedPositioned() || style.writingMode().isBlockFlipped())
+        if (current->isFixedPositioned()
+            || current->hasTransformOrPerspective()
+            || current->isRenderFragmentedFlow()
+            || current->isLegacyRenderSVGRoot())
             return false;
 
-        if (current->hasTransformOrPerspective())
-            return false;
-        
-        if (current->isRenderFragmentedFlow())
-            return false;
-
-        if (current->isLegacyRenderSVGRoot())
+        if (current->style().writingMode().isBlockFlipped())
             return false;
 
         if (current == &ancestor)
@@ -175,10 +171,10 @@ void RenderGeometryMap::pushMappingsToAncestor(const RenderLayer* layerArg, cons
         pushMappingsToAncestor(&layerArg->renderer().view(), nullptr);
 
         SetForScope positionChange(m_insertionPosition, m_mapping.size());
-        CheckedPtr layer = layerArg;
-        while (layer->parent()) {
-            pushMappingsToAncestor(layer, layer->parent(), respectTransforms);
-            layer = layer->parent();
+        SUPPRESS_UNCHECKED_LOCAL const RenderLayer* layer = layerArg;
+        while (const RenderLayer* parent = layer->parent()) {
+            pushMappingsToAncestor(layer, parent, respectTransforms);
+            layer = parent;
         }
         ASSERT(m_mapping[0].m_renderer->isRenderView());
         return;

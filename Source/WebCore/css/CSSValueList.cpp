@@ -194,8 +194,8 @@ Ref<CSSValueList> CSSValueList::create(char16_t separator, CSSValueListBuilder b
 
 bool CSSValueContainingVector::hasValue(CSSValue& otherValue) const
 {
-    for (Ref value : *this) {
-        if (value->equals(otherValue))
+    for (auto& value : *this) {
+        if (&value == &otherValue || value.equals(otherValue))
             return true;
     }
     return false;
@@ -245,7 +245,11 @@ bool CSSValueContainingVector::itemsEqual(const CSSValueContainingVector& other)
     if (size != other.size())
         return false;
     for (unsigned i = 0; i < size; ++i) {
-        if (!protect((*this)[i])->equals(protect(other[i])))
+        auto& value = (*this)[i];
+        auto& otherValue = other[i];
+        if (&value == &otherValue)
+            continue;
+        if (!protect(value)->equals(protect(otherValue)))
             return false;
     }
     return true;
@@ -258,15 +262,18 @@ bool CSSValueList::equals(const CSSValueList& other) const
 
 bool CSSValueContainingVector::containsSingleEqualItem(const CSSValue& other) const
 {
-    return size() == 1 && protect((*this)[0])->equals(other);
+    if (size() != 1)
+        return false;
+    auto& value = (*this)[0];
+    return &value == &other || protect(value)->equals(other);
 }
 
 bool CSSValueContainingVector::addDerivedHash(Hasher& hasher) const
 {
     add(hasher, separator());
 
-    for (Ref item : *this) {
-        if (!item->addHash(hasher))
+    for (auto& item : *this) {
+        if (!item.addHash(hasher))
             return false;
     }
     return true;
@@ -274,8 +281,8 @@ bool CSSValueContainingVector::addDerivedHash(Hasher& hasher) const
 
 bool CSSValueContainingVector::customTraverseSubresources(NOESCAPE const Function<bool(const CachedResource&)>& handler) const
 {
-    for (Ref value : *this) {
-        if (value->traverseSubresources(handler))
+    for (auto& value : *this) {
+        if (value.traverseSubresources(handler))
             return true;
     }
     return false;
@@ -283,8 +290,8 @@ bool CSSValueContainingVector::customTraverseSubresources(NOESCAPE const Functio
 
 IterationStatus CSSValueContainingVector::customVisitChildren(NOESCAPE const Function<IterationStatus(CSSValue&)>& func) const
 {
-    for (Ref value : *this) {
-        if (func(const_cast<CSSValue&>(value.get())) == IterationStatus::Done)
+    for (auto& value : *this) {
+        if (func(const_cast<CSSValue&>(value)) == IterationStatus::Done)
             return IterationStatus::Done;
     }
     return IterationStatus::Continue;

@@ -144,6 +144,9 @@ CSSPropertyID cssPropertyID(StringView string)
         return CSSPropertyInvalid;
     if (length > maxCSSPropertyNameLength)
         return CSSPropertyInvalid;
+    auto first = string[0];
+    if (!isASCIIAlpha(first) && first != '-')
+        return CSSPropertyInvalid;
     return string.is8Bit() ? cssPropertyID(string.span8()) : cssPropertyID(string.span16());
 }
 
@@ -190,7 +193,10 @@ CSSValueID cssValueKeywordID(StringView string)
         return CSSValueInvalid;
     if (length > maxCSSValueKeywordLength)
         return CSSValueInvalid;
-    
+    auto first = string[0];
+    if (!isASCIIAlpha(first) && first != '-')
+        return CSSValueInvalid;
+
     return string.is8Bit() ? cssValueKeywordID(string.span8()) : cssValueKeywordID(string.span16());
 }
 
@@ -205,6 +211,9 @@ bool isCustomPropertyName(StringView propertyName)
 
 static RefPtr<CSSValue> consumeCSSWideKeywordValue(CSSParserTokenRange& range)
 {
+    if (range.peek().type() != IdentToken)
+        return nullptr;
+
     auto rangeCopy = range;
     auto valueID = rangeCopy.consumeIncludingWhitespace().id();
     if (!rangeCopy.atEnd())
@@ -231,7 +240,9 @@ bool CSSPropertyParser::parseValue(CSSPropertyID property, IsImportant important
     CSS::PropertyParserResult result { parsedProperties };
 
     bool parseSuccess;
-    switch (ruleType) {
+    if (ruleType == StyleRuleType::Style) [[likely]]
+        parseSuccess = consumeStyleProperty(range, context, property, important, ruleType, result, namespaceMap);
+    else switch (ruleType) {
     case StyleRuleType::CounterStyle:
         parseSuccess = consumeCounterStyleDescriptor(range, context, property, result);
         break;
@@ -591,7 +602,7 @@ std::optional<Variant<Ref<const Style::CustomProperty>, CSSWideKeyword>> consume
     if (is<CSSValueList>(value.get()) || is<CSSTransformListValue>(value.get())) {
         Ref valueList = downcast<CSSValueContainingVector>(value.releaseNonNull());
         auto syntaxValueList = Style::CustomProperty::ValueList { { }, valueList->separator() };
-        for (Ref listValue : valueList.get()) {
+        for (auto& listValue : valueList.get()) {
             auto syntaxValue = resolveSyntaxValue(listValue);
             if (!syntaxValue)
                 return { };

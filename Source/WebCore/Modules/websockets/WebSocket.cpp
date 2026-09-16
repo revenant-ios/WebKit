@@ -300,8 +300,11 @@ ExceptionOr<void> WebSocket::connect(const String& url, const Vector<String>& pr
     if (RefPtr provider = context->socketProvider())
         m_channel = ThreadableWebSocketChannel::create(context.get(), *this, *provider);
 
-    // Every ScriptExecutionContext should have a SocketProvider.
-    RELEASE_ASSERT(m_channel);
+    if (!m_channel) {
+        m_state = CLOSED;
+        failAsynchronously();
+        return { };
+    }
 
     // FIXME: There is a disagreement about restriction of subprotocols between WebSocket API and hybi-10 protocol
     // draft. The former simply says "only characters in the range U+0021 to U+007E are allowed," while the latter

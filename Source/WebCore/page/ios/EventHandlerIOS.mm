@@ -158,6 +158,20 @@ void EventHandler::touchEvent(WebEvent *event)
 
     event.wasHandled = handleTouchEvent(PlatformEventFactory::createPlatformTouchEvent(event)).value_or(false);
 }
+#elif ENABLE(TOUCH_EVENTS)
+bool EventHandler::dispatchSimulatedTouchEvent(IntPoint location)
+{
+    bool handled = handleTouchEvent(PlatformEventFactory::createPlatformSimulatedTouchEvent(PlatformEvent::Type::TouchStart, location)).value_or(false);
+    handled |= handleTouchEvent(PlatformEventFactory::createPlatformSimulatedTouchEvent(PlatformEvent::Type::TouchEnd, location)).value_or(false);
+    return handled;
+}
+
+void EventHandler::touchEvent(WebEvent *event)
+{
+    CurrentEventScope scope(event);
+
+    event.wasHandled = handleTouchEvent(PlatformEventFactory::createPlatformTouchEvent(event)).value_or(false);
+}
 #endif
 
 bool EventHandler::keyEvent(WebEvent *event)
@@ -490,6 +504,10 @@ void EventHandler::mouseUp(WebEvent *event)
     BEGIN_BLOCK_OBJC_EXCEPTIONS
 
     CurrentEventScope scope(event);
+
+#if ENABLE(TOUCH_EVENTS) && !ENABLE(IOS_TOUCH_EVENTS)
+    dispatchSimulatedTouchEvent(roundedIntPoint(FloatPoint(event.locationInWindow)));
+#endif
 
     event.wasHandled = handleMouseReleaseEvent(currentPlatformMouseEvent()).wasHandled();
 
@@ -856,6 +874,12 @@ bool EventHandler::shouldAllowMouseDownToStartDrag() const
 }
 
 #endif // ENABLE(DRAG_SUPPORT)
+
+#if !ENABLE(IOS_TOUCH_EVENTS)
+void EventHandler::defaultTouchEventHandler(Node&, TouchEvent&)
+{
+}
+#endif
 
 }
 

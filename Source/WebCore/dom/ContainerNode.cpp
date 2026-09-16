@@ -734,7 +734,8 @@ ExceptionOr<void> ContainerNode::insertBefore(Node& newChild, RefPtr<Node>&& ref
         }
     }
 
-    InspectorInstrumentation::willInsertDOMNode(protect(document()), *this);
+    if (InspectorInstrumentationPublic::hasFrontends()) [[unlikely]]
+        InspectorInstrumentation::willInsertDOMNode(protect(document()), *this);
 
     executeNodeInsertionWithScriptAssertion(*this, targets, next.ptr(), ChildChange::Source::API, ReplacedAllChildren::No, [&](Node& child) {
         child.setTreeScopeRecursively(treeScope());
@@ -877,7 +878,8 @@ ExceptionOr<void> ContainerNode::replaceChild(Node& newChild, Node& oldChild)
         }
     }
 
-    InspectorInstrumentation::willInsertDOMNode(protect(document()), *this);
+    if (InspectorInstrumentationPublic::hasFrontends()) [[unlikely]]
+        InspectorInstrumentation::willInsertDOMNode(protect(document()), *this);
 
     executeNodeInsertionWithScriptAssertion(*this, targets, refChild.get(), ChildChange::Source::API, ReplacedAllChildren::No, [&](Node& child) {
         child.setTreeScopeRecursively(treeScope());
@@ -925,7 +927,8 @@ ExceptionOr<void> ContainerNode::removeChild(Node& oldChild)
 
 void ContainerNode::removeBetween(Node* previousChild, Node* nextChild, Node& oldChild)
 {
-    InspectorInstrumentation::didRemoveDOMNode(Ref<Document> { oldChild.document() }, oldChild);
+    if (InspectorInstrumentationPublic::hasFrontends()) [[unlikely]]
+        InspectorInstrumentation::didRemoveDOMNode(Ref<Document> { oldChild.document() }, oldChild);
 
     ScriptDisallowedScope::InMainThread scriptDisallowedScope;
 
@@ -981,7 +984,8 @@ void ContainerNode::replaceAll(Node* node)
         return;
     }
 
-    InspectorInstrumentation::willInsertDOMNode(protect(document()), *this);
+    if (InspectorInstrumentationPublic::hasFrontends()) [[unlikely]]
+        InspectorInstrumentation::willInsertDOMNode(protect(document()), *this);
 
     Ref protectedThis { *this };
     ChildListMutationScope mutation(*this);
@@ -1068,7 +1072,8 @@ ExceptionOr<void> ContainerNode::appendChildWithoutPreInsertionValidityCheck(Nod
         }
     }
 
-    InspectorInstrumentation::willInsertDOMNode(protect(document()), *this);
+    if (InspectorInstrumentationPublic::hasFrontends()) [[unlikely]]
+        InspectorInstrumentation::willInsertDOMNode(protect(document()), *this);
 
     executeNodeInsertionWithScriptAssertion(*this, targets, nullptr, ChildChange::Source::API, ReplacedAllChildren::No, [&](Node& child) {
         child.setTreeScopeRecursively(treeScope());
@@ -1108,7 +1113,8 @@ ExceptionOr<void> ContainerNode::insertChildrenBeforeWithoutPreInsertionValidity
         }
     }
 
-    InspectorInstrumentation::willInsertDOMNode(protect(document()), *this);
+    if (InspectorInstrumentationPublic::hasFrontends()) [[unlikely]]
+        InspectorInstrumentation::willInsertDOMNode(protect(document()), *this);
 
     executeNodeInsertionWithScriptAssertion(*this, newChildren, refChild.get(), ChildChange::Source::API, ReplacedAllChildren::No, [&](auto& child) {
         child->setTreeScopeRecursively(treeScope());
@@ -1178,17 +1184,23 @@ ExceptionOr<void> ContainerNode::appendChild(ChildChange::Source source, Node& n
 
 void ContainerNode::childrenChanged(const ChildChange& change)
 {
-    Ref<Document> document = this->document();
-    document->incDOMTreeVersion();
+    SUPPRESS_UNCOUNTED_LOCAL auto& document = this->document();
+    document.incDOMTreeVersion();
 
     if (change.affectsElements == ChildChange::AffectsElements::Yes)
-        document->invalidateAccessKeyCache();
+        document.invalidateAccessKeyCache();
 
-    // FIXME: Unclear why it's always safe to skip this when parser is adding children.
-    // FIXME: Seems like it's equally safe to skip for TextInserted and TextRemoved as for TextChanged.
-    // FIXME: Should use switch for change type so we remember to update when adding new types.
-    if (change.source == ChildChange::Source::API && change.type != ChildChange::Type::TextChanged)
-        document->updateRangesAfterChildrenChanged(*this);
+    if (change.source == ChildChange::Source::API) {
+        switch (change.type) {
+        case ChildChange::Type::TextChanged:
+        case ChildChange::Type::TextInserted:
+        case ChildChange::Type::TextRemoved:
+            break;
+        default:
+            document.updateRangesAfterChildrenChanged(*this);
+            break;
+        }
+    }
 
     if (change.isMutationBySetInnerHTML == IsMutationBySetInnerHTML::No)
         setDidMutateSubtreeAfterSetInnerHTMLOnAncestors();
@@ -1201,7 +1213,7 @@ void ContainerNode::childrenChanged(const ChildChange& change)
         }
     }
 
-    if (CheckedPtr cache = document->existingAXObjectCache())
+    if (CheckedPtr cache = document.existingAXObjectCache())
         cache->childrenChanged(*this);
 }
 
@@ -1293,18 +1305,24 @@ Node* ContainerNode::traverseToChildAt(unsigned index) const
 
 static void dispatchChildInsertionEvents(Node& child)
 {
-    Ref document = child.document();
-    if (child.isInShadowTree() || document->shouldNotFireMutationEvents())
+    Document& unprotectedDocument = child.document();
+    if (child.isInShadowTree() || unprotectedDocument.shouldNotFireMutationEvents())
         return;
 
     ASSERT_WITH_SECURITY_IMPLICATION(ScriptDisallowedScope::InMainThread::isEventDispatchAllowedInSubtree(child));
 
+    bool hasInsertedListener = unprotectedDocument.hasListenerType(Document::ListenerType::DOMNodeInserted);
+    bool hasInsertedIntoDocumentListener = unprotectedDocument.hasListenerType(Document::ListenerType::DOMNodeInsertedIntoDocument);
+    if (!hasInsertedListener && !hasInsertedIntoDocumentListener) [[likely]]
+        return;
+
+    Ref protectedDocument = unprotectedDocument;
     RefPtr c = child;
-    if (c->parentNode() && document->hasListenerType(Document::ListenerType::DOMNodeInserted))
+    if (c->parentNode() && hasInsertedListener)
         c->dispatchScopedEvent(MutationEvent::create(eventNames().DOMNodeInsertedEvent, Event::CanBubble::Yes, protect(c->parentNode()).get()));
 
     // dispatch the DOMNodeInsertedIntoDocument event to all descendants
-    if (c->isConnected() && document->hasListenerType(Document::ListenerType::DOMNodeInsertedIntoDocument)) {
+    if (c->isConnected() && hasInsertedIntoDocumentListener) {
         for (; c; c = NodeTraversal::next(*c, &child))
             c->dispatchScopedEvent(MutationEvent::create(eventNames().DOMNodeInsertedIntoDocumentEvent, Event::CanBubble::No));
     }
@@ -1313,19 +1331,27 @@ static void dispatchChildInsertionEvents(Node& child)
 static void dispatchChildRemovalEvents(Ref<Node>& child)
 {
     ASSERT_WITH_SECURITY_IMPLICATION(ScriptDisallowedScope::InMainThread::isEventDispatchAllowedInSubtree(child));
-    Ref<Document> document = child->document();
-    InspectorInstrumentation::willRemoveDOMNode(document, child.get());
+    Document& unprotectedDocument = child->document();
+    if (InspectorInstrumentationPublic::hasFrontends()) [[unlikely]]
+        InspectorInstrumentation::willRemoveDOMNode(protect(unprotectedDocument), child.get());
 
-    if (child->isInShadowTree() || document->shouldNotFireMutationEvents())
+    if (child->isInShadowTree() || unprotectedDocument.shouldNotFireMutationEvents())
         return;
 
+    bool hasRemovedListener = unprotectedDocument.hasListenerType(Document::ListenerType::DOMNodeRemoved);
+    bool hasRemovedFromDocumentListener = unprotectedDocument.hasListenerType(Document::ListenerType::DOMNodeRemovedFromDocument);
+    if (!hasRemovedListener && !hasRemovedFromDocumentListener) [[likely]]
+        return;
+
+    Ref<Document> protectedDocument = unprotectedDocument;
+
     // dispatch pre-removal mutation events
-    if (child->parentNode() && document->hasListenerType(Document::ListenerType::DOMNodeRemoved))
+    if (child->parentNode() && hasRemovedListener)
         child->dispatchScopedEvent(MutationEvent::create(eventNames().DOMNodeRemovedEvent, Event::CanBubble::Yes, protect(child->parentNode()).get()));
 
     // dispatch the DOMNodeRemovedFromDocument event to all descendants
-    if (child->isConnected() && document->hasListenerType(Document::ListenerType::DOMNodeRemovedFromDocument)) {
-        for (RefPtr currentNode = child.copyRef(); currentNode; currentNode = NodeTraversal::next(*currentNode, child.ptr()))
+    if (child->isConnected() && hasRemovedFromDocumentListener) {
+        for (auto* currentNode = child.ptr(); currentNode; currentNode = NodeTraversal::next(*currentNode, child.ptr()))
             currentNode->dispatchScopedEvent(MutationEvent::create(eventNames().DOMNodeRemovedFromDocumentEvent, Event::CanBubble::No));
     }
 }

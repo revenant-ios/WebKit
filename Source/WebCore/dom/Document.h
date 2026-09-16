@@ -1596,6 +1596,12 @@ public:
     void NODELETE didAddTouchEventHandler(Node&);
     void NODELETE didRemoveTouchEventHandler(Node&, EventHandlerRemoval = EventHandlerRemoval::One);
 
+#if ENABLE(TOUCH_EVENTS) && PLATFORM(IOS_FAMILY)
+    void addTouchEventListener(Node&);
+    void removeTouchEventListener(Node&, EventHandlerRemoval = EventHandlerRemoval::One);
+    void removeTouchEventHandler(Node&, EventHandlerRemoval = EventHandlerRemoval::One);
+#endif
+
     void didRemoveEventTargetNode(Node&);
 
     bool hasWheelEventHandlers() const { return !m_wheelEventTargets.isEmptyIgnoringNullReferences(); }
@@ -2119,6 +2125,7 @@ public:
     Element* NODELETE cachedFirstElementWithAttribute(const QualifiedName& attribute) const;
     void setCachedFirstElementWithAttribute(const QualifiedName& attribute, Element&);
     void attributeAddedToElement(const QualifiedName& attribute);
+    bool hasCachedFirstElementWithAttribute() const { return !!m_cachedFirstElementWithAttribute; }
     void elementDisconnectedFromDocument(const Element&);
 
     WEBCORE_EXPORT void prefetch(const URL&, const Vector<String>&, std::optional<ReferrerPolicy>, bool lowPriority = false);
@@ -2534,6 +2541,9 @@ private:
 
 #if ENABLE(TOUCH_EVENTS) || ENABLE(TOUCH_EVENT_REGIONS)
     EventTargetSet m_touchEventTargets;
+#if ENABLE(TOUCH_EVENTS) && PLATFORM(IOS_FAMILY)
+    EventTargetSet m_touchEventHandlerCounts;
+#endif
 #endif
 
     EventTargetSet m_wheelEventTargets;

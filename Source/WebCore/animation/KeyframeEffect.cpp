@@ -131,9 +131,9 @@ static inline void invalidateElement(const std::optional<const Styleable>& style
     if (!styleable)
         return;
 
-    Ref element = styleable->element;
-    if (!element->document().inStyleRecalc())
-        element->invalidateStyleForAnimation();
+    auto& element = styleable->element;
+    if (!element.document().inStyleRecalc())
+        element.invalidateStyleForAnimation();
 }
 
 String KeyframeEffect::CSSPropertyIDToIDLAttributeName(CSSPropertyID property)
@@ -1654,8 +1654,10 @@ OptionSet<AnimationImpact> KeyframeEffect::apply(Style::ComputedStyle& targetSty
         impact.add(AnimationImpact::RequiresRecomposite);
     }
 
-    if (auto target = targetStyleable())
-        InspectorInstrumentation::willApplyKeyframeEffect(*target, *this, computedTiming);
+    if (InspectorInstrumentation::hasFrontends()) [[unlikely]] {
+        if (auto target = targetStyleable())
+            InspectorInstrumentation::willApplyKeyframeEffect(*target, *this, computedTiming);
+    }
 
     if (!computedTiming.progress)
         return impact;
@@ -1868,10 +1870,20 @@ void KeyframeEffect::setAnimatedPropertiesInStyle(Style::ComputedStyle& targetSt
     if (m_blendingKeyframes.isEmpty())
         return;
 
-    BlendingKeyframe propertySpecificKeyframeWithZeroOffset(0_css_percentage, Style::ComputedStyle::clonePtr(targetStyle));
-    BlendingKeyframe propertySpecificKeyframeWithOneOffset(100_css_percentage, Style::ComputedStyle::clonePtr(targetStyle));
+    BlendingKeyframe propertySpecificKeyframeWithZeroOffset(0_css_percentage, nullptr);
+    BlendingKeyframe propertySpecificKeyframeWithOneOffset(100_css_percentage, nullptr);
 
-    for (auto property : properties) {
+    auto materializeImplicitKeyframeStyles = [&] {
+        if (!propertySpecificKeyframeWithZeroOffset.style())
+            propertySpecificKeyframeWithZeroOffset.setStyle(Style::ComputedStyle::clonePtr(targetStyle));
+        if (!propertySpecificKeyframeWithOneOffset.style())
+            propertySpecificKeyframeWithOneOffset.setStyle(Style::ComputedStyle::clonePtr(targetStyle));
+    };
+
+    if (m_blendingKeyframes.mayHaveImplicitKeyframeForAnyProperty())
+        materializeImplicitKeyframeStyles();
+
+    for (const auto& property : properties) {
         auto interval = interpolationKeyframes(property, iterationProgress, propertySpecificKeyframeWithZeroOffset, propertySpecificKeyframeWithOneOffset);
         if (interval.endpoints.isEmpty())
             continue;
@@ -1884,10 +1896,29 @@ void KeyframeEffect::setAnimatedPropertiesInStyle(Style::ComputedStyle& targetSt
             continue;
         }
 
-        auto startKeyframeStyle = Style::ComputedStyle::clone(*startBlendingKeyframe->style());
-        auto endKeyframeStyle = Style::ComputedStyle::clone(*endBlendingKeyframe->style());
+        if (!startBlendingKeyframe->style() || !endBlendingKeyframe->style())
+            materializeImplicitKeyframeStyles();
 
-        KeyframeInterpolation::CompositionCallback composeProperty = [&] (const KeyframeInterpolation::Keyframe& keyframe, CompositeOperation compositeOperation) {
+        auto composesOrAccumulates = [&] {
+            if (!isPropertyAdditiveOrCumulative(property))
+                return false;
+            if (iterationCompositeOperation() == IterationCompositeOperation::Accumulate && currentIteration)
+                return true;
+            return startBlendingKeyframe->compositeOperation().value_or(compositeOperation()) != CompositeOperation::Replace
+                || endBlendingKeyframe->compositeOperation().value_or(compositeOperation()) != CompositeOperation::Replace;
+        }();
+
+        std::unique_ptr<Style::ComputedStyle> composedStartKeyframeStyle;
+        std::unique_ptr<Style::ComputedStyle> composedEndKeyframeStyle;
+        if (composesOrAccumulates) {
+            composedStartKeyframeStyle = Style::ComputedStyle::clonePtr(*startBlendingKeyframe->style());
+            composedEndKeyframeStyle = Style::ComputedStyle::clonePtr(*endBlendingKeyframe->style());
+        }
+
+        auto& startKeyframeStyle = composesOrAccumulates ? *composedStartKeyframeStyle : *startBlendingKeyframe->style();
+        auto& endKeyframeStyle = composesOrAccumulates ? *composedEndKeyframeStyle : *endBlendingKeyframe->style();
+
+        auto composeProperty = [&] (const KeyframeInterpolation::Keyframe& keyframe, CompositeOperation compositeOperation) {
             auto* blendingKeyframe = dynamicDowncast<BlendingKeyframe>(keyframe);
             if (!blendingKeyframe) {
                 ASSERT_NOT_REACHED();
@@ -1895,12 +1926,12 @@ void KeyframeEffect::setAnimatedPropertiesInStyle(Style::ComputedStyle& targetSt
             }
 
             if (blendingKeyframe->offset() == startBlendingKeyframe->offset())
-                Style::Interpolation::interpolate(property, startKeyframeStyle, targetStyle, *blendingKeyframe->style(), 1, compositeOperation, *this);
+                Style::Interpolation::interpolate(property, *composedStartKeyframeStyle, targetStyle, *blendingKeyframe->style(), 1, compositeOperation, *this);
             else
-                Style::Interpolation::interpolate(property, endKeyframeStyle, targetStyle, *blendingKeyframe->style(), 1, compositeOperation, *this);
+                Style::Interpolation::interpolate(property, *composedEndKeyframeStyle, targetStyle, *blendingKeyframe->style(), 1, compositeOperation, *this);
         };
 
-        KeyframeInterpolation::AccumulationCallback accumulateProperty = [&](const KeyframeInterpolation::Keyframe& keyframe) {
+        auto accumulateProperty = [&](const KeyframeInterpolation::Keyframe& keyframe) {
             auto* blendingKeyframe = dynamicDowncast<BlendingKeyframe>(keyframe);
             if (!blendingKeyframe) {
                 ASSERT_NOT_REACHED();
@@ -1908,20 +1939,24 @@ void KeyframeEffect::setAnimatedPropertiesInStyle(Style::ComputedStyle& targetSt
             }
 
             if (blendingKeyframe->offset() == startBlendingKeyframe->offset())
-                Style::Interpolation::interpolate(property, startKeyframeStyle, *endBlendingKeyframe->style(), startKeyframeStyle, 1, CompositeOperation::Accumulate, *this);
+                Style::Interpolation::interpolate(property, *composedStartKeyframeStyle, *endBlendingKeyframe->style(), *composedStartKeyframeStyle, 1, CompositeOperation::Accumulate, *this);
             else
-                Style::Interpolation::interpolate(property, endKeyframeStyle, *endBlendingKeyframe->style(), endKeyframeStyle, 1, CompositeOperation::Accumulate, *this);
+                Style::Interpolation::interpolate(property, *composedEndKeyframeStyle, *endBlendingKeyframe->style(), *composedEndKeyframeStyle, 1, CompositeOperation::Accumulate, *this);
         };
 
-        KeyframeInterpolation::InterpolationCallback interpolateProperty = [&](double intervalProgress, double currentIteration, IterationCompositeOperation iterationCompositeOperation) {
+        auto interpolateProperty = [&](double intervalProgress, double currentIteration, IterationCompositeOperation iterationCompositeOperation) {
             Style::Interpolation::interpolate(property, targetStyle, startKeyframeStyle, endKeyframeStyle, intervalProgress, CompositeOperation::Replace, iterationCompositeOperation, currentIteration, *this);
         };
 
-        KeyframeInterpolation::RequiresInterpolationForAccumulativeIterationCallback requiresInterpolationForAccumulativeIterationCallback = [&]() {
+        auto requiresInterpolationForAccumulativeIterationCallback = [&]() {
             return Style::Interpolation::requiresInterpolationForAccumulativeIteration(property, startKeyframeStyle, endKeyframeStyle, *this);
         };
 
-        interpolateKeyframes(property, interval, iterationProgress, currentIteration, iterationDuration(), before, composeProperty, accumulateProperty, interpolateProperty, requiresInterpolationForAccumulativeIterationCallback);
+        interpolateKeyframes(property, interval, iterationProgress, currentIteration, iterationDuration(), before,
+            scopedLambdaRef<void(const KeyframeInterpolation::Keyframe&, CompositeOperation)>(composeProperty),
+            scopedLambdaRef<void(const KeyframeInterpolation::Keyframe&)>(accumulateProperty),
+            scopedLambdaRef<void(double, double, IterationCompositeOperation)>(interpolateProperty),
+            scopedLambdaRef<bool()>(requiresInterpolationForAccumulativeIterationCallback));
     }
 
     // In case one of the animated properties has its value set to "inherit" in one of the keyframes,
@@ -2064,18 +2099,16 @@ void KeyframeEffect::updateAcceleratedActions()
         return;
 #endif
 
-    CheckedPtr renderer = this->renderer();
+    auto* renderer = this->renderer();
     if (!renderer || !renderer->isComposited())
         return;
 
     if (!canBeAccelerated())
         return;
 
-    auto computedTiming = getComputedTiming();
-
     // If we're not already running accelerated, the only thing we're interested in is whether we need to start the animation
     // which we need to do once we're in the active phase. Otherwise, there's no change in accelerated state to consider.
-    bool isActive = computedTiming.phase == AnimationEffectPhase::Active;
+    bool isActive = getBasicTiming().phase == AnimationEffectPhase::Active;
     if (m_runningAccelerated == RunningAccelerated::NotStarted) {
         if (isActive && protect(animation())->playState() == WebAnimation::PlayState::Running)
             addPendingAcceleratedAction(AcceleratedAction::Play);
@@ -2286,11 +2319,9 @@ std::optional<KeyframeEffect::RecomputationReason> KeyframeEffect::recomputeKeyf
         return false;
     }();
 
-    auto usesAnchorFunctions = m_blendingKeyframes.usesAnchorFunctions();
-    auto usesTreeCountingFunctions = m_blendingKeyframes.usesTreeCountingFunctions();
-    auto hasPropertiesWithRevert = m_blendingKeyframes.hasPropertiesWithRevertRuleOrLayer();
-
-    if (logicalPropertyChanged || fontSizeChanged() || fontWeightChanged() || cssVariableChanged() || hasPropertyExplicitlySetToInherit() || propertySetToCurrentColorChanged() || usesAnchorFunctions || usesTreeCountingFunctions || hasPropertiesWithRevert) {
+    if (logicalPropertyChanged || m_blendingKeyframes.usesAnchorFunctions() || m_blendingKeyframes.hasPropertiesWithRevertRuleOrLayer()
+        || hasPropertyExplicitlySetToInherit() || fontSizeChanged() || fontWeightChanged() || cssVariableChanged()
+        || propertySetToCurrentColorChanged() || m_blendingKeyframes.usesTreeCountingFunctions()) {
         switch (m_animationType) {
         case WebAnimationType::CSSTransition:
             ASSERT_NOT_REACHED();
@@ -2403,7 +2434,7 @@ void KeyframeEffect::applyPendingAcceleratedActionsOrUpdateTimingProperties()
 #endif
 
     if (m_pendingAcceleratedActions.isEmpty()) {
-        if (!canBeAccelerated() || getComputedTiming().phase != AnimationEffectPhase::Active)
+        if (!canBeAccelerated() || getBasicTiming().phase != AnimationEffectPhase::Active)
             return;
         m_pendingAcceleratedActions.append(AcceleratedAction::UpdateProperties);
         m_lastRecordedAcceleratedAction = AcceleratedAction::Play;
@@ -3357,11 +3388,11 @@ bool KeyframeEffect::isPropertyAdditiveOrCumulative(KeyframeInterpolation::Prope
 
 RefPtr<const ScrollTimeline> KeyframeEffect::activeScrollTimeline() const
 {
-    RefPtr animation = this->animation();
+    auto* animation = this->animation();
     if (!animation)
         return nullptr;
 
-    RefPtr scrollTimeline = dynamicDowncast<ScrollTimeline>(animation->timeline());
+    auto* scrollTimeline = dynamicDowncast<ScrollTimeline>(animation->timeline());
     if (scrollTimeline && scrollTimeline->currentTime())
         return scrollTimeline;
 

@@ -35,7 +35,7 @@
 namespace WebCore {
 
 class MutableCSSSelector;
-using MutableCSSSelectorList = Vector<std::unique_ptr<MutableCSSSelector>>;
+using MutableCSSSelectorList = Vector<std::unique_ptr<MutableCSSSelector>, 4>;
 
 class CSSSelectorList {
     WTF_MAKE_TZONE_ALLOCATED(CSSSelectorList);

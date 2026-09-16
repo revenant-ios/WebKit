@@ -42,6 +42,7 @@
 #include "WorkerThread.h"
 #include <pal/Logging.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <wtf/MathExtras.h>
 #include <wtf/NeverDestroyed.h>
 #include <wtf/SetForScope.h>
@@ -130,8 +131,11 @@ bool MemoryCache::add(CachedResource& resource)
 
     auto& resources = ensureSessionResourceMap(resource.sessionID());
 
-    RELEASE_ASSERT(!resources.get(key));
-    resources.set(key, &resource);
+    auto addResult = resources.add(WTF::move(key), &resource);
+    if (!addResult.isNewEntry) {
+        RELEASE_ASSERT(!addResult.iterator->value);
+        addResult.iterator->value = &resource;
+    }
     resource.setInCache(true);
     
     resourceAccessed(resource);
@@ -206,14 +210,42 @@ CachedResource* MemoryCache::resourceForRequestImpl(const ResourceRequest& reque
     return resources.get(key);
 }
 
-unsigned MemoryCache::deadCapacity() const 
+unsigned MemoryCache::deadCapacity() const
 {
-    // Dead resource capacity is whatever space is not occupied by live resources, bounded by an independent minimum and maximum.
+#if defined(WEBKIT_IOS6)
+    return std::max(m_minDeadCapacity, m_maxDeadCapacity);
+#else
     unsigned capacity = m_capacity - std::min(m_liveSize, m_capacity); // Start with available capacity.
     capacity = std::max(capacity, m_minDeadCapacity); // Make sure it's above the minimum.
     capacity = std::min(capacity, m_maxDeadCapacity); // Make sure it's below the maximum.
     return capacity;
+#endif
 }
+
+#if defined(WEBKIT_IOS6)
+
+unsigned MemoryCache::liveDecodedCapacity()
+{
+    static const unsigned capacity = [] -> unsigned {
+        if (const char* override = getenv("WEBKIT_IOS6_LIVE_DECODED_KB")) {
+            int value = atoi(override);
+            if (value >= 0 && value <= 128 * 1024)
+                return static_cast<unsigned>(value) * 1024;
+        }
+        return 6 * 1024 * 1024;
+    }();
+    return capacity;
+}
+
+unsigned MemoryCache::liveDecodedSize() const
+{
+    unsigned size = 0;
+    for (auto& resource : m_liveDecodedResources)
+        size += resource.decodedSize();
+    return size;
+}
+
+#endif
 
 unsigned MemoryCache::liveCapacity() const 
 { 
@@ -224,9 +256,15 @@ unsigned MemoryCache::liveCapacity() const
 void MemoryCache::pruneLiveResources(bool shouldDestroyDecodedDataForAllLiveResources)
 {
     RELEASE_ASSERT(isMainThread());
+#if defined(WEBKIT_IOS6)
+    unsigned capacity = shouldDestroyDecodedDataForAllLiveResources ? 0 : liveDecodedCapacity();
+    if (capacity && liveDecodedSize() <= capacity)
+        return;
+#else
     unsigned capacity = shouldDestroyDecodedDataForAllLiveResources ? 0 : liveCapacity();
     if (capacity && m_liveSize <= capacity)
         return;
+#endif
 
     unsigned targetSize = static_cast<unsigned>(capacity * cTargetPrunePercentage); // Cut by a percentage to avoid immediately pruning again.
 
@@ -422,6 +460,19 @@ void MemoryCache::setCapacities(unsigned minDeadBytes, unsigned maxDeadBytes, un
     m_minDeadCapacity = minDeadBytes;
     m_maxDeadCapacity = maxDeadBytes;
     m_capacity = totalBytes;
+#if defined(WEBKIT_IOS6)
+    static const unsigned deadCapacityOverride = [] -> unsigned {
+        if (const char* override = getenv("WEBKIT_IOS6_DEAD_CACHE_KB")) {
+            int value = atoi(override);
+            if (value >= 0 && value <= 128 * 1024)
+                return static_cast<unsigned>(value) * 1024;
+        }
+        return 4 * 1024 * 1024;
+    }();
+    m_maxDeadCapacity = deadCapacityOverride;
+    m_minDeadCapacity = std::min(m_minDeadCapacity, m_maxDeadCapacity);
+    m_capacity = std::max(m_capacity, m_maxDeadCapacity);
+#endif
     prune();
 }
 
@@ -786,7 +837,11 @@ void MemoryCache::evictResources(PAL::SessionID sessionID)
 
 bool MemoryCache::needsPruning() const
 {
+#if defined(WEBKIT_IOS6)
+    return m_deadSize > deadCapacity() || liveDecodedSize() > liveDecodedCapacity();
+#else
     return m_liveSize + m_deadSize > m_capacity || m_deadSize > m_maxDeadCapacity;
+#endif
 }
 
 void MemoryCache::prune()
@@ -802,10 +857,17 @@ void MemoryCache::prune()
 void MemoryCache::pruneSoon()
 {
     RELEASE_ASSERT(isMainThread());
+#if defined(WEBKIT_IOS6)
+    if (m_pruneTimer.isActive())
+        return;
+    if (!needsPruning())
+        return;
+#else
     if (!needsPruning())
         return;
     if (m_pruneTimer.isActive())
         return;
+#endif
     m_pruneTimer.startOneShot(0_s);
 }
 

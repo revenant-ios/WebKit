@@ -60,6 +60,7 @@ private:
     DisplayRefreshMonitorFactory* displayRefreshMonitorFactory() const final;
 
     bool NODELETE isScheduled() const;
+    bool isTimerActive() const;
     void startTimer(Seconds);
     void clearScheduled();
 
