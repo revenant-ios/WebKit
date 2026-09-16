@@ -34,6 +34,7 @@
 #include "FontCascade.h"
 #include "FontCustomPlatformData.h"
 #include "FontDescription.h"
+#include "GlyphPage.h"
 #include "LocaleCocoa.h"
 #include "Logging.h"
 #include "OpenTypeCG.h"
@@ -167,10 +168,14 @@ void FontBase::platformInit()
 #endif
 
     if (CTFontGetSymbolicTraits(ctFont.get()) & kCTFontTraitColorGlyphs) {
+#if defined(WEBKIT_IOS6)
+        m_emojiType = AllEmojiGlyphs { };
+#else
         if (RetainPtr cfBitVector = adoptCF(CTFontCopyColorGlyphCoverage(ctFont.get())))
             m_emojiType = SomeEmojiGlyphs { BitVector(cfBitVector.get()) };
         else
             m_emojiType = NoEmojiGlyphs { };
+#endif
     } else
         m_emojiType = NoEmojiGlyphs { };
 
@@ -269,6 +274,9 @@ static RetainPtr<CFDictionaryRef> smallCapsTrueTypeDictionary(int rawKey, int ra
 
 static void unionBitVectors(BitVector& result, CFBitVectorRef source)
 {
+    if (!source)
+        return;
+
     CFIndex length = CFBitVectorGetCount(source);
     result.ensureSize(length);
     CFIndex min = 0;
@@ -416,7 +424,7 @@ static inline std::optional<CFStringRef> openTypeFeature(CFDictionaryRef feature
 {
     ASSERT(isOpenTypeFeature(feature));
     RetainPtr tag = static_cast<CFStringRef>(CFDictionaryGetValue(feature, kCTFontOpenTypeFeatureTag));
-    int rawValue;
+    int rawValue = 0;
     RetainPtr value = static_cast<CFNumberRef>(CFDictionaryGetValue(feature, kCTFontOpenTypeFeatureValue));
     auto success = CFNumberGetValue(value.get(), kCFNumberIntType, &rawValue);
     ASSERT_UNUSED(success, success);
@@ -426,11 +434,11 @@ static inline std::optional<CFStringRef> openTypeFeature(CFDictionaryRef feature
 static inline std::pair<int, int> trueTypeFeature(CFDictionaryRef feature)
 {
     ASSERT(isTrueTypeFeature(feature));
-    int rawType;
+    int rawType = 0;
     RetainPtr type = static_cast<CFNumberRef>(CFDictionaryGetValue(feature, kCTFontFeatureTypeIdentifierKey));
     auto success = CFNumberGetValue(type.get(), kCFNumberIntType, &rawType);
     ASSERT_UNUSED(success, success);
-    int rawSelector;
+    int rawSelector = 0;
     RetainPtr selector = static_cast<CFNumberRef>(CFDictionaryGetValue(feature, kCTFontFeatureSelectorIdentifierKey));
     success = CFNumberGetValue(selector.get(), kCFNumberIntType, &rawSelector);
     ASSERT_UNUSED(success, success);
@@ -585,10 +593,39 @@ float Font::platformWidthForGlyph(Glyph glyph) const
     if (platformData().size()) {
         bool horizontal = platformData().orientation() == FontOrientation::Horizontal;
         CTFontOrientation orientation = horizontal || m_isBrokenIdeographFallback ? kCTFontOrientationHorizontal : kCTFontOrientationVertical;
-        CTFontGetAdvancesForGlyphs(protect(ctFont()).get(), orientation, &glyph, &advance, 1);
+        CTFontGetAdvancesForGlyphs(ctFont(), orientation, &glyph, &advance, 1);
     }
     return advance.width;
 }
+
+#if defined(WEBKIT_IOS6) && !ENABLE(OPENTYPE_VERTICAL)
+void Font::prewarmGlyphAdvances(const GlyphPage& page) const
+{
+    if (!platformData().size())
+        return;
+
+    std::array<CGGlyph, GlyphPage::size> glyphs;
+    unsigned count = 0;
+    for (unsigned i = 0; i < GlyphPage::size; ++i) {
+        auto glyph = page.glyphForIndex(i);
+        if (!glyph || isZeroWidthSpaceGlyph(glyph))
+            continue;
+        glyphs[count++] = glyph;
+    }
+
+    if (count < 2)
+        return;
+
+    bool horizontal = platformData().orientation() == FontOrientation::Horizontal;
+    CTFontOrientation orientation = horizontal || m_isBrokenIdeographFallback ? kCTFontOrientationHorizontal : kCTFontOrientationVertical;
+
+    std::array<CGSize, GlyphPage::size> advances;
+    CTFontGetAdvancesForGlyphs(ctFont(), orientation, glyphs.data(), advances.data(), count);
+
+    for (unsigned i = 0; i < count; ++i)
+        m_glyphToWidthMap.metricsSlotForGlyph(glyphs[i]) = advances[i].width;
+}
+#endif
 
 GlyphBufferAdvance Font::applyTransforms(GlyphBuffer& glyphBuffer, unsigned beginningGlyphIndex, unsigned beginningStringIndex, bool enableKerning, bool requiresShaping, const AtomString& locale, StringView text, TextDirection textDirection) const
 {
@@ -596,6 +633,16 @@ GlyphBufferAdvance Font::applyTransforms(GlyphBuffer& glyphBuffer, unsigned begi
 
     if (!platformData().size())
         return makeGlyphBufferAdvance();
+
+#if defined(WEBKIT_IOS6)
+    UNUSED_PARAM(beginningStringIndex);
+    UNUSED_PARAM(enableKerning);
+    UNUSED_PARAM(locale);
+    UNUSED_PARAM(text);
+    if (textDirection == TextDirection::RTL)
+        glyphBuffer.reverse(beginningGlyphIndex, glyphBuffer.size() - beginningGlyphIndex);
+    return makeGlyphBufferAdvance();
+#endif
 
     auto handler = ^(CFRange range, CGGlyph** newGlyphsPointer, CGSize** newAdvancesPointer, CGPoint** newOffsetsPointer, CFIndex** newIndicesPointer)
     {
@@ -764,7 +811,7 @@ FloatRect Font::platformBoundsForGlyph(Glyph glyph) const
 {
     FloatRect boundingBox;
     CGRect ignoredRect = { };
-    boundingBox = CTFontGetBoundingRectsForGlyphs(protect(ctFont()).get(), platformData().orientation() == FontOrientation::Vertical ? kCTFontOrientationVertical : kCTFontOrientationHorizontal, &glyph, &ignoredRect, 1);
+    boundingBox = CTFontGetBoundingRectsForGlyphs(ctFont(), platformData().orientation() == FontOrientation::Vertical ? kCTFontOrientationVertical : kCTFontOrientationHorizontal, &glyph, &ignoredRect, 1);
     boundingBox.setY(-boundingBox.maxY());
     boundingBox.setWidth(boundingBox.width() + m_syntheticBoldOffset);
 
@@ -774,7 +821,7 @@ FloatRect Font::platformBoundsForGlyph(Glyph glyph) const
 Vector<FloatRect, Font::inlineGlyphRunCapacity> Font::platformBoundsForGlyphs(const Vector<Glyph, inlineGlyphRunCapacity>& glyphs) const
 {
     Vector<CGRect, inlineGlyphRunCapacity> rectsForGlyphs(glyphs.size());
-    CTFontGetBoundingRectsForGlyphs(protect(ctFont()).get(), platformData().orientation() == FontOrientation::Vertical ? kCTFontOrientationVertical : kCTFontOrientationHorizontal, glyphs.span().data(), rectsForGlyphs.mutableSpan().data(), rectsForGlyphs.size());
+    CTFontGetBoundingRectsForGlyphs(ctFont(), platformData().orientation() == FontOrientation::Vertical ? kCTFontOrientationVertical : kCTFontOrientationHorizontal, glyphs.span().data(), rectsForGlyphs.mutableSpan().data(), rectsForGlyphs.size());
 
     return rectsForGlyphs.map<Vector<FloatRect, inlineGlyphRunCapacity>>([&](const auto& rect) -> auto {
         FloatRect boundingBox(rect);

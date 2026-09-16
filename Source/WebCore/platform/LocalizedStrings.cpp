@@ -101,7 +101,11 @@ RetainPtr<CFStringRef> copyLocalizedString(CFStringRef key)
 {
     static CFStringRef notFound = CFSTR("localized string not found");
 
-    auto result = adoptCF(CFBundleCopyLocalizedString(webCoreBundleSingleton(), key, notFound, nullptr));
+    CFBundleRef bundle = webCoreBundleSingleton();
+    if (!bundle)
+        return key;
+
+    auto result = adoptCF(CFBundleCopyLocalizedString(bundle, key, notFound, nullptr));
 
 #if ASSERT_ENABLED
     if (result.get() == notFound) {
@@ -109,6 +113,11 @@ RetainPtr<CFStringRef> copyLocalizedString(CFStringRef key)
         CFStringGetCString(key, keyCString, sizeof(keyCString), kCFStringEncodingUTF8);
         ASSERT_WITH_MESSAGE(result.get() != notFound, "Could not find localizable string '%s' in bundle", keyCString);
     }
+#endif
+
+#if defined(WEBKIT_IOS6)
+    if (!result || result.get() == notFound)
+        return key;
 #endif
 
     return result;
