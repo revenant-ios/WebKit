@@ -53,11 +53,9 @@ cocoa/LockdownModeCocoa.mm @nonARC
 cocoa/MediaToolboxSoftLink.cpp
 cocoa/NaturalLanguageSoftLink.mm @nonARC
 cocoa/OpenGLSoftLinkCocoa.mm @nonARC
-cocoa/PassKitSoftLink.mm @nonARC
 cocoa/QuartzCoreSoftLink.mm @nonARC
 cocoa/RevealSoftLink.mm @nonARC
 cocoa/ScreenTimeSoftLink.mm @nonARC
-cocoa/SpeechSoftLink.mm @nonARC
 cocoa/TranslationUIServicesSoftLink.mm @nonARC
 cocoa/UsageTrackingSoftLink.mm @nonARC
 cocoa/VisionKitCoreSoftLink.mm @nonARC
@@ -67,14 +65,6 @@ cocoa/WebContentRestrictionsSoftLink.mm @nonARC
 cocoa/WebPrivacySoftLink.mm @nonARC
 cocoa/WritingToolsUISoftLink.mm @nonARC
 
-crypto/CryptoAlgorithmAESGCMCocoa.cpp
-crypto/CryptoAlgorithmAESKWCocoaBridging.cpp
-crypto/CryptoAlgorithmEd25519CocoaBridging.cpp
-crypto/CryptoAlgorithmHKDFCocoaBridging.cpp
-crypto/CryptoAlgorithmHMACCocoaBridging.cpp
-crypto/CryptoAlgorithmX25519CocoaBridging.cpp
-crypto/CryptoEDKeyBridging.cpp
-crypto/PlatformECKey.cpp
 
 crypto/commoncrypto/CryptoDigestCommonCrypto.cpp
 

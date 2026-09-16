@@ -29,7 +29,7 @@
 #include <WebCore/CryptoKeyPair.h>
 
 #include <wtf/Platform.h>
-#if OS(DARWIN) && !PLATFORM(GTK)
+#if OS(DARWIN) && !PLATFORM(GTK) && !USE(OPENSSL)
 #include <WebCore/CommonCryptoUtilities.h>
 
 #include <pal/crypto/CryptoTypes.h>
