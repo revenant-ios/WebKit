@@ -29,7 +29,7 @@ if (_sdk_major_minor AND (NOT CMAKE_OSX_DEPLOYMENT_TARGET OR CMAKE_OSX_DEPLOYMEN
 endif ()
 
 WEBKIT_XCRUN(_clang -f clang)
-if (EXISTS "${_clang}")
+if (EXISTS "${_clang}" AND CMAKE_C_COMPILER MATCHES "^/usr/bin/")
     set(CMAKE_C_COMPILER "${_clang}")
     set(CMAKE_CXX_COMPILER "${_clang}++")
     set(CMAKE_OBJC_COMPILER "${_clang}")
