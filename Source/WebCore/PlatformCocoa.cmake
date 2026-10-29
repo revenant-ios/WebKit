@@ -400,6 +400,7 @@ list(APPEND WebCore_PRIVATE_INCLUDE_DIRECTORIES
     "${WEBCORE_DIR}/rendering/ios"
 
     "${WebCore_PRIVATE_FRAMEWORK_HEADERS_DIR}"
+    "${WebCore_PRIVATE_HEADERS_DIR}"
 )
 
 list(APPEND WebCore_SOURCES
@@ -1081,7 +1082,6 @@ list(REMOVE_ITEM WebCore_PRIVATE_FRAMEWORK_HEADERS
 
     loader/archive/mhtml/MHTMLArchive.h
 
-    loader/cache/CachedCSSStyleSheet.h
     loader/cache/CachedFontLoadRequest.h
 
     page/DOMSelection.h
@@ -1104,7 +1104,6 @@ list(REMOVE_ITEM WebCore_PRIVATE_FRAMEWORK_HEADERS
     platform/graphics/ColorInterpolation.h
     platform/graphics/ColorNormalization.h
     platform/graphics/Damage.h
-    platform/graphics/FloatPolygon.h
     platform/graphics/FontFamilySpecificationNull.h
     platform/graphics/FontRenderOptions.h
     platform/graphics/GraphicsLayerTransform.h
