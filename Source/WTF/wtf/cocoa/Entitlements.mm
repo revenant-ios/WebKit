@@ -54,6 +54,7 @@ bool hasEntitlement(audit_token_t token, ASCIILiteral entitlement)
     return hasEntitlement(adoptCF(SecTaskCreateWithAuditToken(kCFAllocatorDefault, token)).get(), entitlement);
 }
 
+#if HAVE(XPC_API)
 bool hasEntitlement(xpc_connection_t connection, StringView entitlement)
 {
     xpc_object_t value = xpc_connection_copy_entitlement_value(connection, entitlement.utf8().legacyCStringPointer());
@@ -65,6 +66,7 @@ bool hasEntitlement(xpc_connection_t connection, ASCIILiteral entitlement)
     xpc_object_t value = xpc_connection_copy_entitlement_value(connection, entitlement.characters());
     return value && xpc_get_type(value) == XPC_TYPE_BOOL && xpc_bool_get_value(value);
 }
+#endif
 
 bool processHasEntitlement(ASCIILiteral entitlement)
 {
