@@ -33,7 +33,9 @@ DECLARE_SYSTEM_HEADER
 #include <os/object.h>
 #include <wtf/Platform.h>
 
-#if HAVE(XPC_API) || USE(APPLE_INTERNAL_SDK)
+// The SDK's own <xpc/xpc.h> is in the translation unit whenever a later SDK's <os/trace.h> is (USE(OS_LOG) pulls it
+// in through <os/log.h>), and then its declarations must stand in place of these.
+#if HAVE(XPC_API) || USE(APPLE_INTERNAL_SDK) || __has_include(<xpc/xpc.h>)
 #include <xpc/xpc.h>
 #else
 
