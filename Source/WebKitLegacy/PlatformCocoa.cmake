@@ -40,6 +40,8 @@ list(APPEND WebKitLegacy_PRIVATE_INCLUDE_DIRECTORIES
     "${CMAKE_SOURCE_DIR}/Source/ThirdParty/libwebrtc/Source"
     "${CMAKE_SOURCE_DIR}/Source/ThirdParty/libwebrtc/Source/third_party/abseil-cpp"
     "${CMAKE_SOURCE_DIR}/Source/ThirdParty/libwebrtc/Source/webrtc"
+    "${WEBCORE_DIR}"
+    "${WebCore_PRIVATE_HEADERS_DIR}"
 )
 
 list(APPEND WebKitLegacy_UNIFIED_SOURCE_LIST_FILES
@@ -698,6 +700,12 @@ set(WebKitLegacy_LEGACY_FORWARDING_HEADERS_FILES
     mac/WebView/WebViewInternal.h
     mac/WebView/WebViewPrivate.h
     mac/WebView/WebWindowAnimation.h
+    ios/Misc/WebNSStringExtrasIOS.h
+    ios/Misc/WebUIKitSupport.h
+    ios/WebCoreSupport/WebFrameIOS.h
+    ios/WebCoreSupport/WebVisiblePosition.h
+    ios/WebView/WebPDFViewIOS.h
+    ios/WebView/WebUIKitDelegate.h
 )
 
 # Add these to the project header map.
@@ -973,9 +981,7 @@ set(_wkl_excluded_for_ios
     WebApplicationCacheInternal.h
     WebApplicationCacheQuotaManager.h
     WebArchiveInternal.h
-    WebAuthenticationPanel.h
     WebBackForwardListInternal.h
-    WebBasePluginPackage.h
     WebChromeClient.h
     WebClipView.h
     WebContextMenuClient.h
@@ -984,12 +990,9 @@ set(_wkl_excluded_for_ios
     WebDatabaseManagerClient.h
     WebDatabaseManagerInternal.h
     WebDefaultContextMenuDelegate.h
-    WebDefaultEditingDelegate.h
-    WebDefaultUIDelegate.h
     WebDelegateImplementationCaching.h
     WebDeviceOrientationInternal.h
     WebDeviceOrientationProviderMockInternal.h
-    WebDocumentInternal.h
     WebDocumentLoaderMac.h
     WebDragClient.h
     WebDynamicScrollBarsView.h
@@ -999,7 +1002,6 @@ set(_wkl_excluded_for_ios
     WebFrameInternal.h
     WebFrameLoaderClient.h
     WebFrameNetworkingContext.h
-    WebFrameViewInternal.h
     WebFullScreenController.h
     WebGeolocationClient.h
     WebGeolocationPositionInternal.h
@@ -1014,37 +1016,26 @@ set(_wkl_excluded_for_ios
     WebInspectorFrontend.h
     WebJavaScriptTextInputPanel.h
     WebKitFullScreenListener.h
-    WebKitLogging.h
     WebKitStatisticsPrivate.h
     WebKitVersionChecks.h
     WebLocalizableStringsInternal.h
     WebMediaPlaybackTargetPicker.h
-    WebNSControlExtras.h
-    WebNSDataExtras.h
     WebNSDictionaryExtras.h
-    WebNSEventExtras.h
-    WebNSImageExtras.h
     WebNSObjectExtras.h
-    WebNSPasteboardExtras.h
     WebNSPrintOperationExtras.h
     WebNSURLRequestExtras.h
-    WebNSWindowExtras.h
     WebNodeHighlight.h
     WebNodeHighlightView.h
     WebNodeHighlighter.h
     WebNotificationClient.h
     WebNotificationInternal.h
     WebOpenPanelResultListener.h
-    WebPDFDocumentExtras.h
     WebPDFRepresentation.h
     WebPDFView.h
-    WebPanelAuthenticationHandler.h
     WebPaymentCoordinatorClient.h
     WebPlatformStrategies.h
-    WebPluginContainerCheck.h
     WebPluginController.h
     WebPluginInfoProvider.h
-    WebPluginPackage.h
     WebProgressTrackerClient.h
     WebResourceInternal.h
     WebScriptDebugger.h
