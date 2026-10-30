@@ -401,7 +401,12 @@ if (WEBKIT_IOS6_LIBCXX_DIR)
     add_link_options(-nostdlib++ -L${WEBKIT_IOS6_LIBCXX_DIR}/lib -lc++ -lc++abi)
 endif ()
 
-WEBKIT_XCRUN(_libtool -f libtool)
+# The engine names an LLVM libtool, which keeps the LTO bitcode members the Xcode one drops; Xcode's is the fallback.
+if (CMAKE_LIBTOOL)
+    set(_libtool "${CMAKE_LIBTOOL}")
+else ()
+    WEBKIT_XCRUN(_libtool -f libtool)
+endif ()
 if (TRUE)
     set(CMAKE_CXX_ARCHIVE_CREATE "${_libtool} -static -no_warning_for_no_symbols -o <TARGET> <OBJECTS>")
     set(CMAKE_C_ARCHIVE_CREATE "${_libtool} -static -no_warning_for_no_symbols -o <TARGET> <OBJECTS>")
