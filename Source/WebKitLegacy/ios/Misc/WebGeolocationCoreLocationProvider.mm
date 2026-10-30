@@ -66,7 +66,7 @@ using namespace WebCore;
     ASSERT(!_locationManager);
 
     _locationManager = adoptNS([allocCLLocationManagerInstance() init]);
-    _lastAuthorizationStatus = [getCLLocationManagerClassSingleton() authorizationStatus];
+    _lastAuthorizationStatus = (CLAuthorizationStatus)[getCLLocationManagerClassSingleton() authorizationStatus];
 
     [ _locationManager setDelegate:self];
 }
@@ -94,7 +94,7 @@ using namespace WebCore;
         return;
     }
 
-    switch ([getCLLocationManagerClassSingleton() authorizationStatus]) {
+    switch ((CLAuthorizationStatus)[getCLLocationManagerClassSingleton() authorizationStatus]) {
     case kCLAuthorizationStatusNotDetermined: {
         if (!_isWaitingForAuthorization) {
             _isWaitingForAuthorization = YES;
@@ -122,7 +122,7 @@ static bool isAuthorizationGranted(CLAuthorizationStatus authorizationStatus)
 - (void)start
 {
     if (![getCLLocationManagerClassSingleton() locationServicesEnabled]
-        || !isAuthorizationGranted([getCLLocationManagerClassSingleton() authorizationStatus])) {
+        || !isAuthorizationGranted((CLAuthorizationStatus)[getCLLocationManagerClassSingleton() authorizationStatus])) {
         [_locationManager stopUpdatingLocation];
         [_positionListener resetGeolocation];
         return;
