@@ -335,6 +335,7 @@ if (NOT HAS_RUN_WEBKIT_COMMON)
         include(WebKitAdditions)
     endif ()
 
+    enable_language(OBJC OBJCXX)
     include(OptionsCommon)
     include(Options${PORT})
 
